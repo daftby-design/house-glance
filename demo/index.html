@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,viewport-fit=cover" />
+  <title>House at a glance, demo</title>
+  <body style="margin: 0">
+    <script type="module">
+      import '../dist/house-glance-card.js';
+      import { pretendHome } from './pretend-home.js';
+      const config = await (await fetch('config.json')).json();
+      const card = document.createElement('house-glance-card');
+      card.setConfig(config);
+      document.body.append(card);
+      window.demo = pretendHome(config, (hass) => (card.hass = hass));
+    </script>
+  </body>
+</html>

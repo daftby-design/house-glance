@@ -1,0 +1,20 @@
+# The least you need: one house, two floors, a temperature for each. Change the entity ids to yours.
+type: custom:house-glance-card
+buildings:
+  - name: Home
+    size: [9, 7] # metres: wide, deep
+    openings:
+      - { type: door, side: front, along: 4.5 }
+      - { type: window, side: front, along: 2, width: 1.6 }
+      - { type: window, side: front, along: 7, width: 1.6 }
+      - { type: window, side: front, storey: 1, along: 2, width: 1.4 }
+      - { type: window, side: front, storey: 1, along: 7, width: 1.4 }
+    areas:
+      - name: Upstairs
+        storey: 1
+        rooms:
+          - { name: Bedroom, temperature: sensor.bedroom_temperature, climate: climate.bedroom }
+      - name: Downstairs
+        storey: 0
+        rooms:
+          - { name: Living room, temperature: sensor.living_room_temperature, climate: climate.living_room }

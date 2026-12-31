@@ -1,0 +1,271 @@
+# A made-up home that uses everything: a house, and a studio in the garden that is let to guests.
+# Places are in metres, as on a plan seen from above with the road at the bottom:
+# [how far right, how far back]. [0, 0] is the front left corner.
+type: custom:house-glance-card
+
+buildings:
+  - name: House
+    at: [0, 0]
+    size: [9.6, 6.4]
+    storeys: [2.8, 2.6]
+    roof: { type: gable, height: 2.6 }
+    chimneys: [[1.4, 3.2]]
+    parts:
+      - { shape: bay, at: [0.9, -0.9], size: [2.8, 0.9], height: 2.7, roof: { type: flat } }
+      - { shape: box, at: [5.4, 6.4], size: [4.2, 3], height: 2.7, roof: { type: flat } }
+      - { shape: glass, at: [1, 6.4], size: [3.6, 2.8], height: 2.3 }
+    openings:
+      - { type: window, side: front, storey: 0, along: 2.3, width: 1.3, out: 0.9 }
+      - { type: door, side: front, storey: 0, along: 5 }
+      - { type: window, side: front, storey: 0, along: 7.7, width: 1.8 }
+      - { type: window, side: front, storey: 1, along: 2.1, width: 1.6 }
+      - { type: window, side: front, storey: 1, along: 5, width: 0.9 }
+      - { type: window, side: front, storey: 1, along: 7.7, width: 1.6 }
+      - { type: window, side: right, storey: 1, along: 3.2, width: 1 }
+      - { type: window, side: back, storey: 1, along: 2.2, width: 1.4 }
+      - { type: window, side: back, storey: 1, along: 7, width: 1.4 }
+    people: [person.alex, person.sam]
+    off_when: { entity: input_boolean.summer, text: Off for summer }
+    areas:
+      - name: Upstairs
+        storey: 1
+        schedule:
+          target: input_number.upstairs_warm
+          starts_early: 30 # minutes
+          periods:
+            - { on: input_boolean.upstairs_morning, from: input_datetime.upstairs_morning_start, to: input_datetime.upstairs_morning_end }
+            - { on: input_boolean.upstairs_evening, from: input_datetime.upstairs_evening_start, to: input_datetime.upstairs_evening_end }
+        rooms:
+          - name: Study
+            temperature: sensor.study_temperature
+            climate: climate.study
+          - name: Bathroom
+            temperature: sensor.bathroom_temperature
+            climate: climate.bathroom
+            inside:
+              size: [3.4, 3]
+              floor: tiles
+              openings:
+                - { type: window, wall: back, along: 1.7, width: 0.8 }
+                - { type: door, wall: right, along: 2.1 }
+              furniture:
+                - { type: bath, wall: left }
+                - { type: basin, wall: back, along: 1.7 }
+              devices:
+                - { type: humidifier, name: Dehumidifier, entity: humidifier.bathroom_dehumidifier, tank: binary_sensor.bathroom_dehumidifier_tank, wall: back, along: 2.8, selects: [{ entity: select.bathroom_dehumidifier_timer, name: Turn off in }] }
+          - name: Bedroom
+            temperature: sensor.bedroom_temperature
+            climate: climate.bedroom
+            inside:
+              size: [4.4, 4.2]
+              openings:
+                - { type: window, wall: left, along: 1.8, width: 1.4 }
+                - { type: door, wall: right, along: 3 }
+              furniture: [{ type: rug, at: [2.2, 2.4] }]
+              devices:
+                - { type: plug, model: blanket, name: Heated blanket, entity: switch.bedroom_blanket, power: sensor.bedroom_blanket_power, wall: back }
+      - name: Downstairs
+        storey: 0
+        at: [4.2, 0]
+        size: [5.4, 6.4]
+        schedule:
+          target: input_number.downstairs_warm
+          starts_early: 30
+          periods:
+            - { on: input_boolean.downstairs_evening, from: input_datetime.downstairs_evening_start, to: input_datetime.downstairs_evening_end }
+        rooms:
+          - name: Hall
+            temperature: sensor.hall_temperature
+            climate: climate.hall
+          - name: Kitchen
+            temperature: sensor.kitchen_temperature
+            climate: climate.kitchen
+            inside:
+              size: [4.6, 4]
+              openings:
+                - { type: window, wall: left, along: 2.4, width: 1.2 }
+                - { type: door, wall: back, along: 1.4 }
+              furniture: [{ type: units, wall: left, length: 3, along: 2.4 }]
+              devices:
+                - type: appliance
+                  name: Tumble dryer
+                  status: sensor.dryer_status
+                  start: switch.dryer
+                  pause: switch.dryer_pause
+                  remaining: sensor.dryer_time_left
+                  door: binary_sensor.dryer_door
+                  delay: number.dryer_delay
+                  selects: [{ entity: select.dryer_programme, name: Programme }]
+                  wall: back
+                  along: 2.6
+                - { type: plug, model: fridge, name: Fridge, entity: switch.fridge, power: sensor.fridge_power, wall: back, along: 3.8 }
+                - { type: plug, model: fly_zapper, name: Fly zapper, entity: switch.fly_zapper, wall: right, along: 2.6 }
+      - name: Living room
+        storey: 0
+        at: [0, 0]
+        size: [4.2, 6.4]
+        rooms:
+          - name: Living room
+            temperature: sensor.living_room_temperature
+            climate: climate.living_room
+            inside:
+              size: [4.4, 4.8]
+              openings:
+                - { type: glass_door, wall: back, along: 1.6, width: 1.7 }
+                - { type: door, wall: right, along: 3.2 }
+              furniture: [{ type: sofa, at: [3.8, 2.2], turn: -90 }]
+              devices:
+                - { type: light, name: Lights, fixture: wall, wall: left, lights: [{ entity: light.living_room_left, name: Left, along: 1.5 }, { entity: light.living_room_right, name: Right, along: 4.5 }] }
+                - type: tv
+                  name: TV
+                  remote: remote.living_room
+                  remote_device: Television
+                  commands: [{ name: HDMI 1, command: InputHdmi1 }, { name: HDMI 2, command: InputHdmi2 }]
+                  wall: left
+                  along: 3
+                - { type: speaker, name: Speaker, entity: media_player.living_room, wall: left, along: 3 }
+                - type: vacuum
+                  name: Robot vacuum
+                  entity: vacuum.robot
+                  battery: sensor.robot_battery
+                  bin_full: binary_sensor.robot_bin_full
+                  wall: back
+                  along: 3.6
+                  buttons:
+                    - { name: Empty bin, action: vacuum.send_command, data: { command: evac } }
+                - { type: button, name: Wake computer, entity: button.wake_computer, wall: left, along: 3, note: It runs the TV screen above it. }
+    hot_water:
+      temperature: sensor.house_tank_temperature
+      at: [6, 4.5]
+      storey: 1
+      full_at: 60
+      levels: [35, 45, 52] # °C: where Low, Enough for showers and Plenty begin
+      heating: [switch.immersion_heater]
+      text:
+        - "Every morning the boiler {automation.morning_hot_water|heats the tank|stays off}."
+        - "The immersion heater is {switch.immersion_heater|on|off} right now."
+    solar:
+      power: sensor.solar_power
+      energy_today: sensor.solar_energy_today
+      panels: [2, 6] # rows, columns
+      slope: front
+      at: [5.6, 1.5]
+    costs:
+      - title: What the house costs
+        tiles:
+          - { name: Today, value: { add: [sensor.electricity_cost_today, sensor.gas_cost_today], subtract: [sensor.studio_cost_today] }, note: so far }
+          - { name: Yesterday, value: sensor.energy_cost_yesterday, note: all day }
+          - { name: Gas today, value: sensor.gas_cost_today, note: so far }
+        rows:
+          - { name: "With the studio, today", value: { add: [sensor.electricity_cost_today, sensor.gas_cost_today] } }
+        note: Standing charges are not included.
+
+  - name: Studio
+    at: [-6.6, 1.2]
+    size: [4.6, 5.8]
+    storeys: [2.6, 2.5]
+    roof: { type: flat }
+    openings:
+      - { type: door, side: front, storey: 0, along: 3.7 }
+      - { type: window, side: front, storey: 0, along: 1.5, width: 1.5 }
+      - { type: window, side: front, storey: 1, along: 2.3, width: 2.4 }
+      - { type: window, side: left, storey: 1, along: 2.9, width: 1.4 }
+    guests:
+      staying: input_boolean.guests_staying
+      out: input_boolean.guests_out
+      arrived: input_boolean.guests_arrived
+      next_arrival: input_datetime.next_arrival
+      note: The booking calendar changes this at check-in and check-out.
+    areas:
+      - name: Upstairs
+        storey: 1
+        arrival: input_number.studio_arrival
+        rooms:
+          - { name: Front bedroom, temperature: sensor.studio_front_temperature, climate: climate.studio_front, at: [0, 0], size: [4.6, 2.9] }
+          - { name: Back bedroom, temperature: sensor.studio_back_temperature, climate: climate.studio_back, at: [0, 2.9], size: [4.6, 2.9] }
+      - name: Downstairs
+        storey: 0
+        arrival: input_number.studio_arrival
+        rooms:
+          - name: Studio living room
+            temperature: sensor.studio_living_temperature
+            climate: climate.studio_living
+            inside:
+              size: [4.6, 4.8]
+              openings: [{ type: window, wall: back, along: 1.2 }]
+              furniture:
+                - { type: units, wall: left }
+                - { type: stairs, wall: right }
+              devices:
+                - { type: plug, model: air_freshener, name: Air freshener, entity: switch.studio_freshener, at: [1.6, 4], note: During stays it runs in the morning and the afternoon. }
+                - { type: light, name: Ceiling light, entity: light.studio_ceiling }
+    hot_water:
+      temperature: sensor.studio_tank_temperature
+      at: [3.4, 4.4]
+      heating: [switch.studio_water_heater]
+      arrival: 60
+      text:
+        - "The heater is {switch.studio_water_heater|on|off} right now. Before new guests arrive, it {automation.studio_fill_tank|fills the tank|stays off}."
+    costs:
+      - title: What the studio costs
+        tiles:
+          - { name: Today, value: sensor.studio_cost_today, note: so far }
+          - { name: This stay, value: input_number.studio_cost_stay, note: so far }
+          - { name: This year, value: input_number.studio_cost_year, note: stays to date }
+        stays: todo.studio_stays
+
+battery:
+  at: [10.6, 0.8]
+  charge: sensor.battery_charge
+  power: sensor.battery_power # watts, above 0 while charging
+  home_power: sensor.home_power
+  totals: # kWh meters that only go up
+    charged: sensor.battery_charged_total
+    discharged: sensor.battery_discharged_total
+    solar: sensor.solar_energy_total
+    home: sensor.home_energy_total
+    exported: sensor.export_energy_total
+    charged_from_grid: sensor.battery_grid_charge_total
+
+ev_charger:
+  at: [-0.9, 0.2]
+  status: sensor.car_charger_status
+  power: sensor.car_charger_power
+  session: sensor.car_charger_session_energy
+  total: sensor.car_charger_energy_total
+
+cameras:
+  - { name: Drive, entity: camera.drive, at: [9.7, 0.4], height: 2.6, facing: 30 }
+  - { name: Garden, entity: camera.garden, at: [3, 13], height: 2.4, facing: 160, post: true }
+
+energy:
+  import_price: sensor.import_price # per kWh
+  export_price: sensor.export_price
+  price_events: [event.prices_today, event.prices_tomorrow]
+  year_starts: 4 # April
+
+settings:
+  - text:
+      - "Right now the house is {input_boolean.summer|off for summer|heated as usual}."
+  - title: In the house
+    text:
+      - "{?input_boolean.summer}The house rests for the summer. Your usual settings are kept.{/}{!input_boolean.summer}In the morning, upstairs {input_boolean.upstairs_morning|warms up|stays off}{?input_boolean.upstairs_morning} to {input_number.upstairs_warm} from {input_datetime.upstairs_morning_start} until {input_datetime.upstairs_morning_end}{/}. In the evening it {input_boolean.upstairs_evening|warms up|stays off}{?input_boolean.upstairs_evening} from {input_datetime.upstairs_evening_start} until {input_datetime.upstairs_evening_end}{/}.{/}"
+      - "{!input_boolean.summer}Downstairs {input_boolean.downstairs_evening|warms up|stays off} in the evening{?input_boolean.downstairs_evening}, to {input_number.downstairs_warm} from {input_datetime.downstairs_evening_start} until {input_datetime.downstairs_evening_end}{/}.{/}"
+      - "The rest of the time, rooms cool to {input_number.background}."
+  - title: When guests stay
+    text:
+      - "On arrival day, the studio is warmed to {input_number.studio_arrival}."
+  - title: Alerts
+    more: true
+    alerts:
+      - { entity: input_boolean.alert_cold, name: the studio getting too cold }
+      - { entity: input_boolean.alert_lock, name: the door lock going offline }
+      - { entity: input_boolean.alert_battery, name: a low sensor battery }
+  - title: Behind the scenes
+    more: true
+    text:
+      - "A thermostat changed by hand goes back to the plan after {input_number.hand_change_lasts}. {script.copy_timetable|Copy the timetable now}."
+
+warnings:
+  - when: [input_number.background, ">=", input_number.downstairs_warm]
+    text: "The house is kept at {input_number.background} all day, so warming downstairs to {input_number.downstairs_warm} does nothing."

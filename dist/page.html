@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>House at a glance</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header>
+        <div>
+          <button type="button" id="back" hidden></button>
+          <h1></h1>
+          <button type="button" id="who" aria-haspopup="dialog" hidden><i></i><span></span></button>
+          <p id="sub"></p>
+        </div>
+        <div class="seg" id="guests" hidden>
+          <button type="button" id="now" aria-pressed="true">Now</button>
+          <button type="button" id="arrival" aria-pressed="false">Arrival</button>
+        </div>
+      </header>
+      <div id="stage">
+        <div id="wait">Building the house…</div>
+        <canvas id="cv" role="img" aria-label="3D model of the home, coloured by temperature. The same readings are listed next to it."></canvas>
+        <div id="fly"></div>
+      </div>
+      <div id="panel"></div>
+    </div>
+    <nav aria-label="Pages"></nav>
+    <div id="sheet" role="dialog" aria-label="Change value" hidden>
+      <div class="top">
+        <button type="button" id="cancel">Cancel</button><span></span><button type="button" id="done" data-done>Done</button>
+      </div>
+      <div class="wh"><div id="wheel" tabindex="0"></div></div>
+      <div id="gs" hidden></div>
+    </div>
+    <div id="big" role="dialog" aria-label="Camera" hidden>
+      <button type="button" id="small">Close</button>
+      <div class="pic"></div>
+    </div>
+    <div id="undo" role="status" hidden><span></span><button type="button">Undo</button></div>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

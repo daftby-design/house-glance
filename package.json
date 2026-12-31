@@ -1,0 +1,15 @@
+{
+  "name": "house-glance-card",
+  "version": "0.1.0",
+  "description": "A Home Assistant card: a 3D model of your home, coloured by temperature, with settings in plain words",
+  "license": "GPL-3.0-only",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "demo": "node demo/serve.js",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "js-yaml": "^4.1.0"
+  }
+}
