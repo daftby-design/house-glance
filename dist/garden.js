@@ -1,6 +1,6 @@
 // The ground and what stands on it: lawn, paving, road, walls, hedges, shrubs, trees, flowers, a shed and a car.
 // Everything but the lawn comes from the settings. The plants follow the time of year, and frost and snow follow the weather.
-import { THREE, material, add, box, tube, extrude } from './scene-kit.js';
+import { THREE, material, patterned, add, box, tube, extrude } from './scene-kit.js';
 import { clamp, mix } from './format.js';
 import { ease, blend, rgb, chance } from './weather.js';
 
@@ -39,12 +39,15 @@ export class Garden {
     scene.add(this.group);
     this._ground();
     this.capping = material(0xe4dccd);
+    this.brick = patterned(material(0xb5705a), 'bricks');
+    this.stone = patterned(material(0xc4c0b6), 'stone');
     for (const w of settings.walls) this._wall(w);
     this.shedRoof = material(0x8fa3b6, { side: 2 });
     for (const s of settings.sheds) this._shed(s);
     this._bushes();
     this.trees = settings.trees.map((p, i) => new Tree(this.group, p, i));
     this._flowers();
+    this.pots = settings.pots.map((at, i) => this._pot(at, i));
     if (settings.car) this._car(settings.car);
   }
 
@@ -84,6 +87,20 @@ export class Garden {
     }
     for (const { at, size: [w, d] } of settings.paving) {
       fill(stone, at, [w, d]);
+      // slabs in slightly different shades
+      const shades = [0xc4b296, 0xb0a696, 0xcebea0, 0xbea08e];
+      for (let r = 0; r * 0.9 < d; r++) {
+        const top = at[1] + d - r * 0.9;
+        const low = Math.max(at[1], top - 0.9);
+        for (let n = 0, x = at[0] - 1.36 + 0.5 + (r % 2) * 0.68; x < at[0] + w; x += 1.36, n++) {
+          const [x0, x1] = [Math.max(at[0], x), Math.min(at[0] + w, x + 1.36)];
+          if (x1 <= x0) continue;
+          g.globalAlpha = (0.12 + 0.34 * chance(r * 31 + n, 97)) * (1 - 0.85 * snow);
+          g.fillStyle = `rgb(${icy(shades[Math.floor(chance(r * 17 + n, 98) * 4)]).map(Math.round)})`;
+          g.fillRect(X(x0), Y(top), (x1 - x0) * u, (top - low) * u);
+        }
+      }
+      g.globalAlpha = 1;
       g.strokeStyle = joint;
       g.lineWidth = 1.6;
       g.beginPath();
@@ -121,8 +138,31 @@ export class Garden {
     g.position.set(w.from[0], 0, -w.from[1]);
     g.rotation.y = Math.atan2(w.to[1] - w.from[1], w.to[0] - w.from[0]);
     this.group.add(g);
-    box(g, 0, n, 0, w.height, -0.11, 0.11, this.capping);
-    for (const x of [0, n]) box(g, x - 0.2, x + 0.2, 0, w.height + 0.2, -0.2, 0.2, this.capping);
+    const body = { render: this.capping, brick: this.brick, stone: this.stone }[w.material];
+    const ends = w.material === 'stone' ? this.brick : body;
+    box(g, 0, n, 0, w.height, -0.11, 0.11, body);
+    if (body !== this.capping) box(g, 0, n, w.height, w.height + 0.07, -0.14, 0.14, w.material === 'stone' ? this.brick : this.capping);
+    for (const x of [0, n]) {
+      box(g, x - 0.2, x + 0.2, 0, w.height + 0.2, -0.2, 0.2, ends);
+      if (body !== this.capping) box(g, x - 0.24, x + 0.24, w.height + 0.2, w.height + 0.27, -0.24, 0.24, this.capping);
+    }
+  }
+
+  // a clipped bush on a stem, in a pot
+  _pot([x, y], i) {
+    const g = new THREE.Group();
+    g.position.set(x, 0, -y);
+    this.group.add(g);
+    tube(g, 0.24, 0.18, 0.34, (this.glaze ??= material(0x5d7f78, { roughness: 0.35 })), 0, 0.17, 0);
+    tube(g, 0.03, 0.04, 0.6, (this.stem ??= material(0x7a6a55)), 0, 0.6, 0);
+    this.topiary ??= new THREE.MeshStandardMaterial({ color: 0x5f8a4c, roughness: 1, flatShading: true });
+    for (let n = 0; n < 14; n++) {
+      const a = chance(n + i * 20, 71) * 6.283;
+      const h = chance(n + i * 20, 72) * 2 - 1;
+      const r = Math.sqrt(1 - h * h) * 0.2;
+      add(g, (this.leafBall ??= new THREE.IcosahedronGeometry(0.19, 1)), this.topiary, Math.cos(a) * r, 1.02 + h * 0.17, Math.sin(a) * r).rotation.set(n, n * 2, 0);
+    }
+    return { g, at: [x, y], y: 0.5 };
   }
 
   _shed({ at: [x, y], size: [w, d] }) {
@@ -223,6 +263,9 @@ export class Garden {
     this.cold = (hex, a = 0.9, b = 0.3) => blend(rgb(hex), SNOW, Math.max(snow * a, frost * b));
     this._paint(ice(s.lawn), snow, this.cold);
     tint(this.capping, this.cold(0xe4dccd));
+    tint(this.brick, this.cold(0xb5705a, 0.3, 0.2));
+    tint(this.stone, this.cold(0xc4c0b6, 0.3, 0.2));
+    if (this.topiary) tint(this.topiary, this.cold(0x5f8a4c, 0.7, 0.4));
     tint(this.shedRoof, this.cold(0x8fa3b6));
     const green = blend(rgb(0x7d9a5c), rgb(0x6c8354), 1 - s.leaves);
     this.clumps.forEach((b, i) => {

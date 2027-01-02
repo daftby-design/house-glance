@@ -4,7 +4,7 @@ import { mix } from './format.js';
 
 export { THREE };
 export const material = (colour, more = {}) => new THREE.MeshStandardMaterial({ color: colour, roughness: 0.9, metalness: 0, ...more });
-export const COLOURS = { wall: 0xf4f4f2, slate: 0x868d98, flat: 0xd3cdc2, dark: 0x1d2025, glass: 0xb9c4d0, brick: 0xb98a72, white: 0xffffff, ink: 0x23272e, grey: 0xc9ced6, mid: 0x565d68, wood: 0xd9cdb8 };
+export const COLOURS = { wall: 0xf4f4f2, slate: 0x868d98, flat: 0xd3cdc2, dark: 0x1d2025, glass: 0xb9c4d0, brick: 0xb98a72, redbrick: 0xa8705e, clay: 0xa8604a, white: 0xffffff, ink: 0x23272e, grey: 0xc9ced6, mid: 0x565d68, wood: 0xd9cdb8 };
 
 export function add(group, geometry, mat, x = 0, y = 0, z = 0, cast = true) {
   const o = new THREE.Mesh(geometry, mat);
@@ -53,14 +53,28 @@ export function windowOn(g, x0, x1, y0, y1, m) {
     box(g, x - 0.035, x + 0.035, y0, y1, 0, 0.1, m.frame, false);
   }
   const y = mix(y0, y1, 0.5);
-  box(g, x0, x1, y - 0.035, y + 0.035, 0, 0.1, m.frame, false);
-  box(g, x0 - 0.15, x1 + 0.15, y0 - 0.2, y0 - 0.09, 0, 0.14, m.wall, false);
+  box(g, x0, x1, y - 0.04, y + 0.04, 0, 0.11, m.frame, false);
+  box(g, x0 - 0.15, x1 + 0.15, y0 - 0.2, y0 - 0.09, 0, 0.16, m.frame, false);
 }
 
 export function doorOn(g, x0, x1, y0, m) {
   box(g, x0 - 0.09, x1 + 0.09, y0, y0 + 2.14, -0.03, 0.06, m.frame, false);
   box(g, x0, x1, y0, y0 + 2.05, 0.04, 0.1, m.dark, false);
-  box(g, x0 + 0.16, x1 - 0.16, y0 + 1.25, y0 + 1.85, 0.1, 0.115, m.glass, false);
+  const half = (x1 - x0) / 2;
+  for (const x of [x0, x0 + half]) {
+    const [a, b] = x === x0 ? [x + 0.13, x + half - 0.05] : [x + 0.05, x + half - 0.13];
+    box(g, a, b, y0 + 1.3, y0 + 1.86, 0.1, 0.115, m.glass, false);
+    for (const [low, high] of [[0.18, 0.66], [0.76, 1.18]]) box(g, a, b, y0 + low, y0 + high, 0.1, 0.116, m.panel, false);
+  }
+  box(g, x1 - 0.12, x1 - 0.07, y0 + 0.98, y0 + 1.12, 0.1, 0.15, m.brass, false);
+  box(g, x0 - 0.25, x1 + 0.25, y0, y0 + 0.07, 0, 0.42, m.step);
+}
+
+// a small lantern on a wall facing +z
+export function lampOn(g, x, y, m) {
+  box(g, x - 0.03, x + 0.03, y - 0.08, y + 0.08, 0, 0.13, m.dark, false);
+  tube(g, 0.08, 0.055, 0.2, m.lantern, x, y + 0.13, 0.13, false);
+  tube(g, 0.01, 0.11, 0.08, m.dark, x, y + 0.27, 0.13, false);
 }
 
 // A roof over a w by d block whose top is at y. The block runs from x 0 to w and z 0 to -d
@@ -101,7 +115,9 @@ export function roofOver(parent, w, d, y, roof, m) {
   wall.position.x = L - 0.03;
   slab(g, [[-o, top, -S / 2], [-o, low, o], [L + o, low, o], [L + o, top, -S / 2]], m.slate);
   slab(g, [[L + o, top, -S / 2], [L + o, low, -S - o], [-o, low, -S - o], [-o, top, -S / 2]], m.slate);
-  box(g, -o - 0.05, L + o + 0.05, top - 0.06, top + 0.1, -S / 2 - 0.1, -S / 2 + 0.1, m.dark);
+  tube(g, 0.1, 0.1, L + 2 * o + 0.1, m.ridge, L / 2, top + 0.02, -S / 2).rotation.z = Math.PI / 2;
+  // gutters
+  for (const z of [o + 0.05, -S - o - 0.05]) box(g, -o, L + o, low - 0.14, low - 0.02, z - 0.06, z + 0.06, m.dark);
   for (const x of [-o - 0.06, L + o - 0.06])
     for (const s of [1, -1]) {
       const [z0, z1] = s > 0 ? [o + 0.04, -S / 2] : [-S - o - 0.04, -S / 2];
@@ -120,6 +136,24 @@ const PATTERNS = {
     float shade = fract(sin(dot(vec2(floor(u), r), vec2(12.99, 78.23))) * 43758.5), a = fwidth(v);
     float line = smoothstep(0.0, 0.1 + a, fract(v)) * mix(1.0, smoothstep(0.0, 0.04 + fwidth(u), fract(u)), 0.6);
     diffuseColor.rgb *= mix(1.0, (0.9 + 0.2 * shade) * mix(0.6, 1.0, line), n.y > 0.98 ? 0.0 : clamp(1.35 - a * 1.3, 0.0, 1.0));
+  }`,
+  painted: `{
+    vec3 n = abs(normalize(vFacing));
+    float v = vPlace.y / 0.13, r = floor(v), u = (n.x > n.z ? vPlace.z : vPlace.x) / 0.4 + mod(r, 2.0) * 0.5;
+    float shade = fract(sin(dot(vec2(floor(u), r), vec2(12.99, 78.23))) * 43758.5), a = fwidth(v);
+    float line = smoothstep(0.0, 0.16 + a, fract(v)) * mix(1.0, smoothstep(0.0, 0.05 + fwidth(u), fract(u)), 0.7);
+    diffuseColor.rgb *= mix(0.84, 1.0, smoothstep(-0.1, 1.5, vPlace.y)) * mix(1.0, (0.965 + 0.05 * shade) * mix(0.84, 1.0, line), n.y > 0.6 ? 0.0 : clamp(1.25 - a * 1.5, 0.0, 1.0));
+  }`,
+  stone: `{
+    vec3 n = abs(normalize(vFacing));
+    vec2 p = (n.y > 0.6 ? vPlace.xz : n.x > n.z ? vPlace.zy : vPlace.xy) / 0.2, i = floor(p), f = fract(p);
+    float d = 9.0, c = 0.0;
+    for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) {
+      vec2 g = vec2(x, y), q = i + g, o = fract(sin(vec2(dot(q, vec2(127.1, 311.7)), dot(q, vec2(269.5, 183.3)))) * 43758.5);
+      float e = length((g + 0.5 + 0.5 * (o - 0.5) - f) * vec2(1.0, 1.25));
+      if (e < d) { d = e; c = o.x; }
+    }
+    diffuseColor.rgb *= mix(0.86, mix(1.06, 0.68 + 0.34 * c, smoothstep(0.5, 0.4, d)), clamp(1.3 - fwidth(p.x) * 1.4, 0.0, 1.0));
   }`,
   bricks: `{
     vec3 n = abs(normalize(vFacing));

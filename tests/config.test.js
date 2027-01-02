@@ -41,3 +41,13 @@ test('page.html puts the version on every file', () => {
   const all = readdirSync(new URL('../dist', import.meta.url)).filter((f) => f.endsWith('.js')).map((f) => f.slice(0, -3)).filter((f) => !['app', 'house-glance-card'].includes(f));
   assert.deepEqual(listed.filter((f) => !f.startsWith('lib/')).sort(), all.sort());
 });
+test('walls are plain unless the settings say otherwise', () => {
+  const c = simple();
+  assert.equal(readConfig(c).buildings[0].walls, 'render');
+  c.buildings[0].walls = 'brick';
+  c.garden = { walls: [{ from: [0, -4], to: [4, -4], material: 'stone' }], pots: [[1, -1]] };
+  const r = readConfig(c);
+  assert.deepEqual([r.buildings[0].walls, r.garden.walls[0].material, r.garden.pots], ['brick', 'stone', [[1, -1]]]);
+  c.buildings[0].walls = 'straw';
+  assert.throws(() => readConfig(c), /"straw" isn't one of: render, painted_brick, brick/);
+});

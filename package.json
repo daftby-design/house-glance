@@ -1,6 +1,6 @@
 {
   "name": "house-glance-card",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A Home Assistant card: a 3D model of your home, with your weather, lit by temperature, with settings in plain words",
   "license": "GPL-3.0-only",
   "private": true,

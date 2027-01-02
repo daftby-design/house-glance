@@ -32,6 +32,7 @@ A place is `[how far right, how far back]` in metres, as on a plan seen from abo
 | `at` | Its front left corner. **Needed** from the second building on |
 | `size` | **Needed.** `[wide, deep]` |
 | `storeys` | The height of each floor, from the ground up. `[2.8, 2.7]` if left out |
+| `walls` | `render` (plain, the one used if left out), `painted_brick` or `brick` |
 | `roof` | `type`: `gable`, `hip`, `flat` or `none`. `height`, `overhang`. `ridge`: `across` (left to right) or `back` (front to back) |
 | `openings` | Windows and doors. `type`: `window` or `door`. `side`: `front`, `back`, `left` or `right`. `storey`: 0 is the ground floor. `along`: metres to its middle, from the left corner as you stand outside facing that side. `width`. `out`: how far it stands out, for a window on a bay. A window is lit by the area or room behind it. Without any `openings` the building gets a front door and a few windows |
 | `parts` | Extensions. `shape`: `box`, `bay` (its front corners cut off) or `glass` (a conservatory, lit by an area that stands in it). `at` from the building's front left corner, `size`, `height`, `roof` |
@@ -42,7 +43,7 @@ A place is `[how far right, how far back]` in metres, as on a plan seen from abo
 
 ## Areas and rooms
 
-An area is a part you can tap, usually a floor. Its reading is the average of its rooms.
+An area is a part you can tap, usually a floor. Its reading is the average of its rooms. When you tap it, it slides out a little on the side with most of its windows, with the doors, bays and porches on that side. An area without a window on an outside wall stays where it is.
 
 | Setting | What it is |
 | --- | --- |
@@ -137,8 +138,9 @@ What stands around the buildings. Leave out what you don't have.
 | --- | --- |
 | `paving` | A list with `at` (the front left corner) and `size`, for drives, paths and patios. One across the front if left out, and `[]` for none |
 | `road` | How many metres from the front of the buildings the road begins. No road if left out |
-| `walls`, `hedges` | Lists with `from`, `to` and `height` |
+| `walls`, `hedges` | Lists with `from`, `to` and `height`. A wall can also have a `material`: `render`, `brick` or `stone` |
 | `flowers` | A list of beds with `from` and `to`. Spring flowers in March and April, others in summer |
+| `pots` | A list of places for clipped bushes in pots, such as either side of a door |
 | `shrubs`, `trees` | Lists of places. Up to 5 trees |
 | `sheds` | A list with `at` and `size` |
 | `car` | `at` is the middle of it. `turn` in degrees: 0 faces right, 90 to the back. `colour`, such as `"#3f6f8c"`. It is always there, whether or not your car is |

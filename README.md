@@ -4,7 +4,7 @@ A Home Assistant card that shows your home as a 3D model. The light in the windo
 
 ![The example house on a wide screen](docs/wide.png)
 
-- Turn the model with a finger. Tap a floor to move closer and see its rooms.
+- Turn the model with a finger. Tap a floor and it slides out a little to show its rooms. Turn it to the back to see the garden.
 - The sky is your sky: your weather, daylight and dusk, the sun and moon where they really are, and the temperature outside.
 - The garden follows the seasons, with blossom, autumn leaves, frost and snow.
 - Look inside a room and tap the lights, TV, speaker, vacuum, dryer or plugs to control them.
@@ -53,6 +53,16 @@ Every setting is explained in [docs/settings.md](docs/settings.md).
 - History and money come from Home Assistant's long-term statistics, so a sensor needs a `state_class` to have a chart.
 - The words are in English. Temperatures can be °C or °F, and money follows your Home Assistant currency.
 - By default the card fills the whole page. Set `full_screen: false` to use it as an ordinary card.
+
+## New in 0.3
+
+- A floor you tap slides out gently, and the roof stays where it is.
+- Walls can be `painted_brick` or `brick`, garden walls `brick` or `stone`, and there can be `pots` by the door. See [docs/settings.md](docs/settings.md).
+- Better doors, chimneys, ridge tiles, gutters, lanterns and paving.
+- Cameras are dark, so that they stand out from a white wall. Chimneys no longer fade on wide, short screens.
+- From the back, the view steps away to take in the garden.
+
+Your settings still work as they are. Raise the number after `?v=` when you copy the files over.
 
 ## New in 0.2
 

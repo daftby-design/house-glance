@@ -1,7 +1,8 @@
 // The 3D model: the buildings, what stands around them, the labels on top, and what happens when you touch it.
 // The buildings are solid. The temperature of a room is the colour of the light in its windows.
+// The part you pick slides out a little way like a drawer, and shows its colour inside.
 // In the settings, a place is [x, y] as on a plan with the road at the bottom. In here x is the same and z is minus y.
-import { THREE, material, patterned, clearGlass, Lamp, COLOURS, add, box, tube, extrude, roofOver, windowOn, doorOn, dispose } from './scene-kit.js';
+import { THREE, material, patterned, clearGlass, Lamp, COLOURS, add, box, tube, extrude, roofOver, windowOn, doorOn, lampOn, dispose } from './scene-kit.js';
 import { Garden, tint } from './garden.js';
 import { RoomView } from './room-view.js';
 import { People } from './people.js';
@@ -9,6 +10,7 @@ import { blend } from './weather.js';
 import { colourOf, clamp, mix, css } from './format.js';
 
 const SPREAD = Math.tan((13 * Math.PI) / 180); // half the camera's view angle
+const SLIDE = 1.3; // how far a picked floor comes out, in metres
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const S1 = 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
 const ICONS = {
@@ -62,6 +64,7 @@ export class HouseView {
       this.peopleZone = this._zone(this.people.group, -0.6, 1.7, 0, 1.9, -0.6, 0.6, 'people');
     }
     this.garden = new Garden(this.scene, this.plot, config.garden, config.buildings);
+    this._riders();
     this._touch();
     this.watch = new ResizeObserver(() => this._size());
     this.watch.observe(stage);
@@ -105,6 +108,9 @@ export class HouseView {
     const g = this.config.garden;
     const around = [...g.trees, ...g.shrubs, ...[...g.walls, ...g.hedges].flatMap((w) => [w.from, w.to])].map(([x, y]) => Math.hypot(x - this.plot.cx, -y - this.plot.cz) + 2);
     const r = Math.min(40, Math.max(this.plot.r + 5, ...around));
+    // how far the garden goes on behind the buildings
+    const far = [...g.trees, ...g.shrubs, ...g.pots, ...[...g.walls, ...g.hedges, ...g.flowers].flatMap((w) => [w.from, w.to]), ...g.sheds.map((q) => [q.at[0], q.at[1] + q.size[1]])];
+    this.plot.behind = clamp(Math.max(0, ...far.map(([, y]) => y + z0)), 0, 18);
     this.soft = new THREE.HemisphereLight(0xffffff, 0xd9dde4, 2.1);
     const sun = (this.sun = new THREE.DirectionalLight(0xffffff, 2));
     sun.position.set(this.plot.cx - r * 0.8, r * 1.6, this.plot.cz + r * 1.3);
@@ -121,16 +127,22 @@ export class HouseView {
   _paints() {
     const white = { emissive: 0xc4d2f2 }; // white paint keeps a little light of its own, so that it stays white at night
     this.paint = {
-      wall: patterned(material(COLOURS.wall, white), 'plain'),
-      bay: patterned(material(COLOURS.wall, { ...white, side: 2 }), 'plain'),
       frame: material(COLOURS.white, white),
       slate: patterned(material(COLOURS.slate, { side: 2 }), 'tiles'),
       flat: material(COLOURS.flat),
       dark: material(COLOURS.dark),
       brick: patterned(material(COLOURS.brick), 'bricks'),
       glass: material(0x2c394f, { roughness: 0.22 }),
+      ridge: material(COLOURS.clay),
+      panel: material(0x343a45),
+      brass: material(0xc9a85c, { roughness: 0.4 }),
+      step: material(0xc3c0b8),
+      lantern: material(0xfff3d6, { emissive: 0xffd58a, emissiveIntensity: 0.25 }),
       pane: material(0xdfe8ee, { transparent: true, opacity: 0.42, depthWrite: false, roughness: 0.2 }),
     };
+    // what the walls are made of. Each has a second one with two sides, for bays
+    const kinds = { render: [COLOURS.wall, white, 'plain'], painted_brick: [COLOURS.wall, white, 'painted'], brick: [COLOURS.redbrick, { emissive: COLOURS.redbrick }, 'bricks'] };
+    this.walls = Object.fromEntries(Object.entries(kinds).map(([k, [colour, more, pattern]]) => [k, { wall: patterned(material(colour, more), pattern), bay: patterned(material(colour, { ...more, side: 2 }), pattern) }]));
   }
 
   _building(b) {
@@ -139,8 +151,8 @@ export class HouseView {
     this.scene.add(g);
     const [w, d] = b.size;
     const h = b.height;
-    const m = this.paint;
-    const house = { b, g, volumes: [], panes: [], centre: [b.at[0] + w / 2, -b.at[1] - d / 2] };
+    const m = { ...this.paint, ...this.walls[b.walls] };
+    const house = { b, g, volumes: [], panes: [], drawers: [], centre: [b.at[0] + w / 2, -b.at[1] - d / 2] };
     for (const a of b.areas) {
       const own = a.rooms.filter((r) => r.at);
       for (const r of own.length ? own : [null]) house.volumes.push(this._volume(house, a, r));
@@ -152,18 +164,40 @@ export class HouseView {
       box(g, -0.04, w + 0.04, up - 0.07, up + 0.07, -d - 0.04, 0.04, m.frame);
     }
     roofOver(g, w, d, h, b.roof, m);
+    const side = { front: [0, 0, 0], back: [w, -d, Math.PI], right: [w, 0, Math.PI / 2], left: [0, -d, -Math.PI / 2] };
+    const base = (storey) => b.storeys.slice(0, storey).reduce((a, v) => a + v, 0);
+    // the room behind an opening lights it
+    const behind = (o) => {
+      const from = { front: [o.along, 0], back: [w - o.along, d], right: [w, o.along], left: [0, d - o.along] }[o.side];
+      const gap = (v) => Math.hypot(Math.max(v.x - from[0], 0, from[0] - v.x - v.w), Math.max(v.y - from[1], 0, from[1] - v.y - v.d));
+      return house.volumes.filter((v) => v.area.storey === o.storey && gap(v) < 1.2).sort((p, q) => gap(p) - gap(q))[0];
+    };
+    const openings = b.openings.map((o) => ({ ...o, room: behind(o) }));
+    for (const a of b.areas) this._drawer(house, a, openings, side, base, m);
     for (const p of b.parts) {
       const q = new THREE.Group();
       q.position.set(p.at[0], 0, -p.at[1]);
-      g.add(q);
       const [pw, pd] = p.size;
+      // it moves with the floor it stands against. One that is several floors high is cut at each of them
+      const cuts = p.shape === 'glass' ? [] : b.storeys.slice(0, -1).map((_, i) => base(i + 1)).filter((y) => y < p.height - 0.6);
+      const floors = [0, ...cuts].map((low, i) => {
+        const moving = house.drawers.find((x) => x.storey === i && this._against(b, p, x));
+        const top = cuts[i] ?? p.height;
+        if (!cuts.length || !moving) return { low, top, in: !cuts.length && moving ? moving.move : g };
+        return { low, top, in: moving.move };
+      });
+      floors[0].in.add(q);
+      for (const f of floors) f.q = f === floors[0] ? q : f.in.add(q.clone(false)).children.at(-1);
+      const roof = cuts.length ? g.add(q.clone(false)).children.at(-1) : q;
       if (p.shape === 'bay') {
         // at is its front left corner, and it reaches back by its depth. The front corners are cut off
         const cut = Math.min(pw * 0.2, pd);
-        const o = add(q, extrude([[0, -pd], [cut, 0], [pw - cut, 0], [pw, -pd]], p.height), m.bay);
-        o.rotation.x = -Math.PI / 2;
-        o.scale.y = -1;
-        roofOver(q, pw, pd, p.height, p.roof, m);
+        for (const f of floors) {
+          const o = add(f.q, extrude([[0, -pd], [cut, 0], [pw - cut, 0], [pw, -pd]], f.top - f.low), m.bay, 0, f.low);
+          o.rotation.x = -Math.PI / 2;
+          o.scale.y = -1;
+        }
+        roofOver(roof, pw, pd, p.height, p.roof, m);
       } else if (p.shape === 'glass') {
         // it takes the colour of the area that stands in it, if there is one
         const own = house.volumes.find((v) => v.x + v.w / 2 > p.at[0] && v.x + v.w / 2 < p.at[0] + pw && v.y + v.d / 2 > p.at[1] && v.y + v.d / 2 < p.at[1] + pd);
@@ -182,8 +216,8 @@ export class HouseView {
           o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), c.sub(a).normalize());
         }
       } else {
-        box(q, 0, pw, 0, p.height, -pd, 0, m.wall);
-        roofOver(q, pw, pd, p.height, p.roof, m);
+        for (const f of floors) box(f.q, 0, pw, f.low, f.top, -pd, 0, m.wall);
+        roofOver(roof, pw, pd, p.height, p.roof, m);
       }
     }
     // openings: along is measured from the left corner as you stand outside facing that side
@@ -192,25 +226,23 @@ export class HouseView {
       const [c, n] = [Math.cos(turn), Math.sin(turn)];
       return { side: s, turn, n: [n, c], wide, p: [b.at[0] + x + along * c + out * n, y, -b.at[1] + z - along * n + out * c] };
     };
-    const side = { front: [0, 0, 0], back: [w, -d, Math.PI], right: [w, 0, Math.PI / 2], left: [0, -d, -Math.PI / 2] };
-    for (const o of b.openings) {
+    for (const o of openings) {
       const q = new THREE.Group();
       const [x, z, turn] = side[o.side];
       q.position.set(x, 0, z);
       q.rotation.y = turn;
-      g.add(q);
+      const { room } = o;
+      const moving = house.drawers.find((x) => x.area === room?.area && x.side === o.side);
+      (moving?.move || g).add(q);
       const face = new THREE.Group();
       face.position.z = o.out;
       q.add(face);
-      const y = b.storeys.slice(0, o.storey).reduce((a, v) => a + v, 0);
+      const y = base(o.storey);
       const [a, c] = [o.along - o.width / 2, o.along + o.width / 2];
-      // the room behind it lights it
-      const from = { front: [o.along, 0], back: [w - o.along, d], right: [w, o.along], left: [0, d - o.along] }[o.side];
-      const gap = (v) => Math.hypot(Math.max(v.x - from[0], 0, from[0] - v.x - v.w), Math.max(v.y - from[1], 0, from[1] - v.y - v.d));
-      const room = house.volumes.filter((v) => v.area.storey === o.storey && gap(v) < 1.2).sort((p, q) => gap(p) - gap(q))[0];
       const lit = room ? { ...m, glass: room.lamp.glass } : m;
       if (o.type === 'door') {
         doorOn(face, a, c, y, lit);
+        if (!o.storey) lampOn(face, c + 0.34, y + 1.75, lit);
         continue;
       }
       const [low, high] = [y + b.storeys[o.storey] * 0.34, y + b.storeys[o.storey] * 0.86];
@@ -219,7 +251,7 @@ export class HouseView {
         room.lamp.around(face, a, c, low, high);
         room.spots.push(spot(o.side, o.along, high, o.width, o.out));
       }
-      if (o.side === 'front' && !o.storey && !(house.pane?.width >= o.width)) house.pane = { x: b.at[0] + o.along, z: -b.at[1] + o.out, width: o.width, low, high };
+      if (o.side === 'front' && !o.storey && !(house.pane?.width >= o.width)) house.pane = { x: b.at[0] + o.along, z: -b.at[1] + o.out, width: o.width, low, high, drawer: moving };
     }
     // where the label of a room without a window goes: on its outside walls
     for (const v of house.volumes)
@@ -232,8 +264,9 @@ export class HouseView {
     const top = h + (/gable|hip/.test(b.roof.type) ? b.roof.height : 0);
     for (const [x, y] of b.chimneys) {
       box(g, x - 0.42, x + 0.42, top - 1.2, top + 0.9, -y - 0.35, -y + 0.35, m.brick);
-      box(g, x - 0.5, x + 0.5, top + 0.88, top + 1, -y - 0.43, -y + 0.43, m.dark);
-      for (const q of [-0.2, 0.2]) tube(g, 0.13, 0.16, 0.42, m.brick, x + q, top + 1.2, -y);
+      box(g, x - 0.47, x + 0.47, top + 0.55, top + 0.66, -y - 0.4, -y + 0.4, m.brick);
+      box(g, x - 0.5, x + 0.5, top + 0.88, top + 1, -y - 0.43, -y + 0.43, m.brick);
+      for (const q of [-0.2, 0.2]) tube(g, 0.12, 0.16, 0.42, m.ridge, x + q, top + 1.2, -y);
     }
     const zone = this._zone(g, 0, w, 0, top, -d, 0, `building:${b.id}`);
     const extra = b.parts.map((p) => this._zone(g, p.at[0], p.at[0] + p.size[0], 0, p.height, -p.at[1] - p.size[1], -p.at[1], `building:${b.id}`));
@@ -243,6 +276,94 @@ export class HouseView {
     if (b.hot_water) house.tank = this._tank(house, b.hot_water);
     if (b.solar) this._panels(house, b.solar);
     return house;
+  }
+
+  // whether a part stands against the wall that a floor slides out of
+  _against(b, p, { side, from, to }) {
+    const [w, d] = b.size;
+    const [[x, y], [pw, pd]] = [p.at, p.size];
+    const near = (v) => Math.abs(v) < 0.12;
+    const [touches, middle] = { front: [near(y + pd), x + pw / 2], back: [near(y - d), w - x - pw / 2], left: [near(x + pw), d - y - pd / 2], right: [near(x - w), y + pd / 2] }[side];
+    return touches && middle > from && middle < to;
+  }
+
+  // What slides out when an area is picked: a shallow open tray in front of the wall, with the windows, doors and bays of that side.
+  // The walls and the roof of the building stay where they are. An area with no outside wall has none
+  _drawer(house, area, openings, side, base, m) {
+    const { b, g } = house;
+    const [w, d] = b.size;
+    const mine = house.volumes.filter((v) => v.area === area);
+    const reach = { front: (v) => v.y < 0.3 && [v.x, v.x + v.w], back: (v) => Math.abs(v.y + v.d - d) < 0.3 && [w - v.x - v.w, w - v.x], left: (v) => v.x < 0.3 && [d - v.y - v.d, d - v.y], right: (v) => Math.abs(v.x + v.w - w) < 0.3 && [v.y, v.y + v.d] };
+    const glass = (s) => openings.filter((o) => o.side === s && o.room?.area === area);
+    const wide = (s) => glass(s).reduce((n, o) => n + (o.type === 'window' ? o.width * (s === 'front' ? 1.6 : 1) : 0.01), 0);
+    const best = Object.keys(side).sort((p, q) => wide(q) - wide(p))[0];
+    const spans = mine.map(reach[best]).filter(Boolean);
+    if (!wide(best) || !spans.length) return;
+    const own = glass(best);
+    const from = Math.max(0, Math.min(...spans.map((s) => s[0]), ...own.map((o) => o.along - o.width / 2 - 0.2)));
+    const to = Math.min(reach[best] && /front|back/.test(best) ? w : d, Math.max(...spans.map((s) => s[1]), ...own.map((o) => o.along + o.width / 2 + 0.2)));
+    const one = { area, side: best, storey: area.storey, from, to, out: 0, shell: [], volumes: mine };
+    // a conservatory with readings of its own stays put, so the floor behind it does too
+    const apart = (p) => p.shape === 'glass' && house.volumes.some((v) => v.x + v.w / 2 > p.at[0] && v.x + v.w / 2 < p.at[0] + p.size[0] && v.y + v.d / 2 > p.at[1] && v.y + v.d / 2 < p.at[1] + p.size[1]);
+    if (!area.storey && b.parts.some((p) => apart(p) && this._against(b, p, one))) return;
+    const [x, z, turn] = side[best];
+    one.n = [Math.sin(turn), Math.cos(turn)];
+    one.move = new THREE.Group();
+    g.add(one.move);
+    const q = new THREE.Group();
+    q.position.set(x, 0, z);
+    q.rotation.y = turn;
+    one.move.add(q);
+    const tall = b.storeys[area.storey];
+    const low = base(area.storey) + (area.storey ? 0.08 : 0);
+    let top = base(area.storey) + tall - 0.08;
+    if (area.storey === b.storeys.length - 1 && /gable|hip/.test(b.roof.type)) {
+      // keep it under the eaves, but above its windows
+      const eaves = b.roof.type === 'hip' || /front|back/.test(best) === (b.roof.ridge !== 'back');
+      if (eaves) top -= (b.roof.height * b.roof.overhang) / ((b.roof.ridge === 'back' ? w : d) / 2) + 0.1;
+      top = Math.max(top, base(area.storey) + tall * 0.86 + 0.16);
+    }
+    Object.assign(one, { low, top });
+    one.inside = new THREE.MeshStandardMaterial({ side: THREE.BackSide, roughness: 1 });
+    const t = 0.13;
+    const put = (...a) => one.shell.push(box(q, ...a));
+    put(from, to, low, top, -t, -0.004, m.wall);
+    put(from, from + t, low, top, -SLIDE, -t, m.wall);
+    put(to - t, to, low, top, -SLIDE, -t, m.wall);
+    put(from + t, to - t, low, low + 0.1, -SLIDE, -t, m.wall);
+    put(from + t, to - t, top - 0.5, top, -SLIDE + 0.02, -t, one.inside, false);
+    one.shell.forEach((o) => (o.visible = false));
+    house.drawers.push(one);
+  }
+
+  // things that stand or hang just in front of a floor move out of its way with it
+  _riders() {
+    const things = [this.battery && { g: this.battery.g, at: this.config.battery.at, y: 1 }, this.charger && { g: this.charger.g, at: this.config.ev.at, y: 1 }, ...this.cams.map(({ g, c }) => ({ g, at: c.at, y: c.height })), ...this.garden.pots].filter(Boolean);
+    for (const { g, at, y } of things)
+      for (const h of this.buildings) {
+        const [w, d] = h.b.size;
+        const [px, py] = [at[0] - h.b.at[0], at[1] - h.b.at[1]];
+        const seen = { front: [-py, px], back: [py - d, w - px], left: [-px, d - py], right: [px - w, py] };
+        const one = h.drawers.find((x) => y > x.low && y < x.top && seen[x.side][0] > -0.2 && seen[x.side][0] < SLIDE + 1.2 && seen[x.side][1] > x.from && seen[x.side][1] < x.to);
+        if (!one) continue;
+        this.scene.updateMatrixWorld(true);
+        one.move.attach(g);
+        break;
+      }
+  }
+
+  _slide(sel, k) {
+    for (const h of this.buildings)
+      for (const x of h.drawers) {
+        const was = x.out;
+        const goal = sel === x.area ? SLIDE : 0;
+        x.out = Math.abs(goal - was) < 0.002 ? goal : was + (goal - was) * k;
+        if (x.out === was) continue;
+        const [nx, nz] = x.n;
+        x.move.position.set(nx * x.out, 0, nz * x.out);
+        x.shell.forEach((o) => (o.visible = x.out > 0.01));
+        for (const v of x.volumes) v.mesh.position.set(v.home.x + nx * x.out, v.home.y, v.home.z + nz * x.out);
+      }
   }
 
   // the space an area takes up, or one of its rooms if the rooms have places of their own. It is there to be tapped, and isn't drawn
@@ -260,7 +381,7 @@ export class HouseView {
     plug.innerHTML = icon('plug');
     const inside = (room ? [room] : area.rooms).filter((r) => r.inside);
     if (inside.length) el.append(plug);
-    return { house, area, room, x, y, w, d, h, low, el, plug, inside, lamp: new Lamp(), spots: [] };
+    return { house, area, room, x, y, w, d, h, low, mesh, home: mesh.position.clone(), el, plug, inside, lamp: new Lamp(), spots: [] };
   }
 
   _tank(house, hw) {
@@ -384,16 +505,16 @@ export class HouseView {
     this.scene.add(g);
     g.add(head);
     head.rotation.y = face;
-    const white = material(0xffffff);
-    add(head, new THREE.CapsuleGeometry(0.17, 0.42, 6, 18), white, 0, 0, 0.05).rotation.x = Math.PI / 2;
-    box(head, -0.2, 0.2, 0.13, 0.19, -0.3, 0.5, white);
-    tube(head, 0.12, 0.12, 0.06, material(COLOURS.dark), 0, 0, 0.44, false).rotation.x = Math.PI / 2;
+    const shell = material(COLOURS.ink, { roughness: 0.45 }); // dark, to stand out from a white wall
+    add(head, new THREE.CapsuleGeometry(0.17, 0.42, 6, 18), shell, 0, 0, 0.05).rotation.x = Math.PI / 2;
+    box(head, -0.2, 0.2, 0.13, 0.19, -0.3, 0.5, shell);
+    tube(head, 0.12, 0.12, 0.06, material(0xdfe6ee, { roughness: 0.3 }), 0, 0, 0.44, false).rotation.x = Math.PI / 2;
     if (c.post) tube(g, 0.05, 0.05, c.height, material(COLOURS.dark), 0, -c.height / 2, 0);
     const beam = new THREE.MeshBasicMaterial({ color: 0x2f7cf6, transparent: true, opacity: 0, depthWrite: false, side: 2 });
     const cone = add(head, new THREE.ConeGeometry(1.5, 4, 40, 1, true), beam, 0, -0.5, 2.4, false);
     cone.rotation.x = -Math.PI / 2 + 0.2;
     this.zones.push({ id: c.id, mesh: this._zone(g, -0.65, 0.65, -0.65, 0.65, -0.65, 0.65, null), thing: true });
-    const el = this._tag('quiet go cam ico', c.name, `Show the ${c.name.toLowerCase()} camera`, () => this.ui.pick(c.id));
+    const el = this._tag('quiet go cam ico seen', c.name, `Show the ${c.name.toLowerCase()} camera`, () => this.ui.pick(c.id));
     el.insertAdjacentHTML('afterbegin', icon('camera'));
     return { c, g, head, beam, face, el };
   }
@@ -576,7 +697,7 @@ export class HouseView {
       this.goTilt = 0.24;
     } else {
       this.goTurn = { battery: 0.12, ev: 0.12, solar: item?.slope === 'back' ? Math.PI - 0.4 : -0.45, area: this._side(item) - 0.35, water: -0.3 }[item?.kind] ?? (this.ui.building === this.config.buildings[0] ? -0.5 : -0.35);
-      this.goTilt = { battery: 0.14, ev: 0.14, solar: 0.5, area: 0.2, water: 0.16 }[item?.kind] ?? 0.24;
+      this.goTilt = { battery: 0.14, ev: 0.14, solar: 0.5, area: 0.36, water: 0.16 }[item?.kind] ?? 0.24;
     }
     // the short way round
     this.goTurn += Math.round((this.turn - this.goTurn) / (2 * Math.PI)) * 2 * Math.PI;
@@ -692,6 +813,12 @@ export class HouseView {
       const r = Math.hypot(w, d) / 2;
       const wide = r * 1.22 + Math.max(0, plot.r - r) * 0.2 + 0.5;
       goal = { x: mix(here.centre[0], plot.cx, 0.22), y: here.top * 0.5, z: here.centre[1] * 0.7 + plot.cz * 0.3, d: fit(wide, here.top + 4.6) };
+      // turned round to the back, step away from the house and take in the garden
+      const back = clamp((-Math.cos(this.turn) - 0.05) / 0.7, 0, 1) * plot.behind;
+      goal.x = mix(goal.x, plot.cx, back / 18);
+      goal.z -= back * 0.5;
+      goal.y -= back * 0.09;
+      goal.d += back * 0.85;
     }
     const eye = this._ease(goal, k);
     const a = this.turn + (still.matches ? 0 : Math.sin(t / 2600) * 0.05);
@@ -700,6 +827,7 @@ export class HouseView {
     camera.lookAt(eye.x, eye.y, eye.z);
     camera.updateMatrixWorld();
 
+    this._slide(sel, k);
     this._light(o, here, sel, k);
     for (const h of this.buildings) {
       if (h.tank) {
@@ -738,10 +866,11 @@ export class HouseView {
     soft.groundColor.setRGB(mix(0.7, 0.16, dark), mix(0.73, 0.2, dark), mix(0.78, 0.36, dark));
     sun.intensity = to(sun.intensity, 1.75 * dark * (1 - o.glow) + 1.1 * o.glow + o.light * (1 - o.glow) * (2 - 0.9 * o.grey));
     sun.color.setRGB(1 - 0.16 * dark * (1 - o.glow), 1 - 0.08 * dark * (1 - o.glow) - 0.2 * o.glow, 1 - 0.42 * o.glow);
-    for (const m of [paint.wall, paint.bay, paint.frame]) m.emissiveIntensity = 0.08 + 0.09 * dark;
-    if (this.garden.dress(o)) for (const q of ['slate', 'flat']) tint(paint[q], this.garden.cold(COLOURS[q], 0.92, 0.45));
+    for (const m of [paint.frame, ...Object.values(this.walls).flatMap((x) => [x.wall, x.bay])]) m.emissiveIntensity = 0.08 + 0.09 * dark;
+    if (this.garden.dress(o)) for (const q of ['slate', 'flat', 'ridge']) tint(paint[q], this.garden.cold(COLOURS[q === 'ridge' ? 'clay' : q], 0.92, 0.45));
     const unlit = blend([44, 57, 79], [46, 60, 98], dark);
     tint(paint.glass, unlit);
+    paint.lantern.emissiveIntensity = 0.1 + 1.1 * dark;
     for (const h of this.buildings) {
       for (const v of h.volumes) {
         // only the building you're looking at is lit, and only what was picked in it
@@ -754,6 +883,14 @@ export class HouseView {
         lamp.glass.emissiveIntensity = lamp.on * (1.05 + 0.25 * dark);
         tint(lamp.spill, c.map((x) => Math.min(255, x + 20)));
         lamp.spill.opacity = lamp.on * (0.3 + 0.3 * dark);
+      }
+      for (const x of h.drawers) {
+        if (x.out < 0.01) continue;
+        const list = x.volumes.map((v) => this.cur[v.room ? v.room.id : v.area.id]).filter((n) => n != null);
+        const c = colourOf('air', list.length ? list.reduce((a, n) => a + n, 0) / list.length : null).map((n) => mix(n, 255, 0.25));
+        tint(x.inside, c);
+        x.inside.emissive.copy(x.inside.color);
+        x.inside.emissiveIntensity = 0.35 + 0.3 * dark;
       }
       for (const { pane, lamp } of h.panes) {
         pane.emissive.copy(lamp.glass.emissive);
@@ -822,7 +959,7 @@ export class HouseView {
     } else {
       const { x, z, width, low, high } = h.pane;
       const wide = clamp(width / 2, 0.75, 1.1);
-      p.group.position.set(x - 0.52 * wide, 0, z + 0.085);
+      p.group.position.set(x - 0.52 * wide, 0, z + 0.085 + (h.pane.drawer?.out || 0));
       p.group.scale.set(wide, (high - 0.1) / 2.1, 0.03);
       const edge = (nx, ny, c) => new THREE.Plane(new THREE.Vector3(nx, ny, 0), c);
       this.edges ??= new Map();
@@ -945,7 +1082,8 @@ export class HouseView {
         const u = each ? 0.5 : spread(i) * all.length;
         const s = each ? best : all[Math.floor(u)];
         const along = each ? 0 : ((u % 1) - 0.5) * s.wide * 0.8;
-        return [s.p[0] + along * s.n[1], s.p[1] - 0.3, s.p[2] - along * s.n[0]];
+        const out = here.drawers.find((x) => x.area === item && x.side === s.side)?.out || 0;
+        return [s.p[0] + along * s.n[1] + s.n[0] * out, s.p[1] - 0.3, s.p[2] - along * s.n[0] + s.n[1] * out];
       });
     } else if (item.kind === 'water') {
       const g = here.tank.g;

@@ -8,6 +8,7 @@ buildings:
     at: [0, 0]
     size: [9.6, 6.4]
     storeys: [2.8, 2.6]
+    walls: brick # or painted_brick, or render
     roof: { type: gable, height: 2.6 }
     chimneys: [[1.4, 3.2]]
     parts:
@@ -230,13 +231,14 @@ garden:
     - { at: [13.2, -7.9], size: [1.2, 10.3] }
     - { at: [0.6, 9.2], size: [8.8, 2.6] }
   walls:
-    - { from: [6.4, -7.3], to: [12.6, -7.3], height: 0.6 }
+    - { from: [6.4, -7.3], to: [12.6, -7.3], height: 0.6, material: stone }
   hedges:
     - { from: [19.6, -6.8], to: [19.6, 9], height: 1.5 }
     - { from: [-5.5, -6.8], to: [-5.5, 11], height: 1.2 }
   flowers:
     - { from: [6, -0.8], to: [9.4, -0.8] }
     - { from: [6.8, -6.7], to: [12.2, -6.7] }
+  pots: [[4.1, -0.5], [5.95, -0.5]]
   shrubs: [[3.4, -2.2], [0.4, -2.6], [18, 1.2], [11.4, -3.4]]
   trees: [[17.6, -4.4], [-3.4, 6.9], [11.4, 9.4]]
   sheds:

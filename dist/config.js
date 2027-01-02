@@ -225,6 +225,7 @@ export function readConfig(raw) {
       size: pair(b.size, null, `${w}.size`, true),
       storeys,
       height: storeys.reduce((a, h) => a + h, 0),
+      walls: oneOf(b.walls, ['render', 'painted_brick', 'brick'], 'render', `${w}.walls`),
       roof: roofOf(b.roof, `${w}.roof`),
       parts: list(b.parts, `${w}.parts`).map((p0, n) => {
         const q = `${w}.parts[${n}]`;
@@ -338,9 +339,10 @@ export function readConfig(raw) {
   const garden = {
     paving: gd.paving == null ? frontDrive(buildings) : each('paving', patch),
     road: gd.road == null ? null : num(gd.road, 7, 'garden.road'),
-    walls: each('walls', (x, w) => line(x, w, 0.6)),
+    walls: each('walls', (x, w) => ({ ...line(x, w, 0.6), material: oneOf(x?.material, ['render', 'brick', 'stone'], 'render', `${w}.material`) })),
     hedges: each('hedges', (x, w) => line(x, w, 1)),
     flowers: each('flowers', (x, w) => line(x, w, 0)),
+    pots: each('pots', (x, w) => pair(x, null, w)),
     shrubs: each('shrubs', (x, w) => pair(x, null, w)),
     trees: each('trees', (x, w) => pair(x, null, w)),
     sheds: each('sheds', patch),
