@@ -111,12 +111,96 @@ export function roofOver(parent, w, d, y, roof, m) {
     }
 }
 
-// two people-high line drawings use this too: frees everything a group holds
+// Roof slates, brickwork and a little shade at the foot of a wall, worked out for each point rather than kept as pictures
+const PATTERNS = {
+  plain: 'diffuseColor.rgb *= mix(0.8, 1.0, smoothstep(-0.1, 1.5, vPlace.y));',
+  tiles: `{
+    vec3 n = abs(normalize(vFacing));
+    float v = vPlace.y / 0.19, r = floor(v), u = (n.x > n.z ? vPlace.z : vPlace.x) / 0.44 + mod(r, 2.0) * 0.5;
+    float shade = fract(sin(dot(vec2(floor(u), r), vec2(12.99, 78.23))) * 43758.5), a = fwidth(v);
+    float line = smoothstep(0.0, 0.1 + a, fract(v)) * mix(1.0, smoothstep(0.0, 0.04 + fwidth(u), fract(u)), 0.6);
+    diffuseColor.rgb *= mix(1.0, (0.9 + 0.2 * shade) * mix(0.6, 1.0, line), n.y > 0.98 ? 0.0 : clamp(1.35 - a * 1.3, 0.0, 1.0));
+  }`,
+  bricks: `{
+    vec3 n = abs(normalize(vFacing));
+    float v = vPlace.y / 0.15, r = floor(v), u = (n.x > n.z ? vPlace.z : vPlace.x) / 0.34 + mod(r, 2.0) * 0.5;
+    float shade = fract(sin(dot(vec2(floor(u), r), vec2(12.99, 78.23))) * 43758.5), a = fwidth(v);
+    float line = smoothstep(0.0, 0.14 + a, fract(v)) * smoothstep(0.0, 0.08 + fwidth(u), fract(u));
+    diffuseColor.rgb *= mix(1.0, mix(1.35, 1.0, line) * (0.88 + 0.24 * shade), clamp(1.3 - a * 1.3, 0.0, 1.0));
+  }`,
+};
+export function patterned(m, name) {
+  m.onBeforeCompile = (s) => {
+    const both = '#include <common>\nvarying vec3 vPlace, vFacing;';
+    s.vertexShader = s.vertexShader.replace('#include <common>', both).replace('#include <begin_vertex>', '#include <begin_vertex>\nvPlace = (modelMatrix * vec4(position, 1.0)).xyz; vFacing = mat3(modelMatrix) * normal;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', both).replace('#include <color_fragment>', `#include <color_fragment>\n${PATTERNS[name]}`);
+  };
+  m.customProgramCacheKey = () => name;
+  return m;
+}
+// see-through in the middle and darker at the rim, for a tank
+export const clearGlass = () =>
+  new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    vertexShader: 'varying float rim; void main() { vec4 p = modelViewMatrix * vec4(position, 1.0); rim = 1.0 - abs(dot(normalize(normalMatrix * normal), normalize(-p.xyz))); gl_Position = projectionMatrix * p; }',
+    fragmentShader: 'varying float rim; void main() { gl_FragColor = vec4(mix(vec3(0.93, 0.95, 0.98), vec3(0.42, 0.48, 0.58), rim * rim), mix(0.12, 0.8, rim * rim)); }',
+  });
+
+const picture = (size, draw) => {
+  const c = Object.assign(document.createElement('canvas'), { width: size, height: size });
+  draw(c.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+};
+// a lit window: brighter low down, with curtains drawn back at the sides
+const litPane = () =>
+  picture(64, (g) => {
+    const q = g.createLinearGradient(0, 0, 0, 64);
+    [[0, '#a9a9a9'], [0.6, '#f4f4f4'], [1, '#fff']].forEach((s) => q.addColorStop(...s));
+    g.fillStyle = q;
+    g.fillRect(0, 0, 64, 64);
+    for (const [x, d] of [[0, 1], [64, -1]]) {
+      const c = g.createLinearGradient(x, 0, x + d * 13, 0);
+      [[0, 0.5], [0.8, 0.28], [1, 0]].forEach(([a, o]) => c.addColorStop(a, `rgba(0,0,0,${o})`));
+      g.fillStyle = c;
+      g.fillRect(0, 0, 64, 64);
+    }
+  });
+// the light it throws on the wall around it
+const softEdge = () =>
+  picture(128, (g) => {
+    const d = g.createImageData(128, 128);
+    const edge = (c) => {
+      const f = Math.min(1, Math.max(0, (Math.abs(c - 63.5) / 64 - 0.45) / 0.55));
+      return 1 - f * f * (3 - 2 * f);
+    };
+    for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) d.data.set([255, 255, 255, 255 * edge(x) * edge(y)], (y * 128 + x) * 4);
+    g.putImageData(d, 0, 0);
+  });
+export class Lamp {
+  constructor() {
+    this.glass = material(0x1b2433, { roughness: 0.22, emissive: 0, emissiveMap: litPane() });
+    this.spill = new THREE.MeshBasicMaterial({ map: softEdge(), transparent: true, opacity: 0, depthWrite: false });
+    this.on = null;
+  }
+  // put the spill behind a window on a wall facing +z
+  around(g, x0, x1, y0, y1) {
+    const more = x1 - x0 > 1.4 ? 0.7 : x1 - x0 > 1 ? 0.34 : 0.2;
+    const o = add(g, new THREE.PlaneGeometry(x1 - x0 + 2 * more, y1 - y0 + 2 * Math.min(0.6, more * 1.3)), this.spill, (x0 + x1) / 2, (y0 + y1) / 2, 0.012, false);
+    o.receiveShadow = false;
+    o.renderOrder = 3;
+  }
+}
+
+// frees everything a group holds
 export function dispose(root) {
   root.traverse((o) => {
     o.geometry?.dispose();
     for (const m of [].concat(o.material || [])) {
       m.map?.dispose();
+      m.emissiveMap?.dispose();
       m.dispose();
     }
   });

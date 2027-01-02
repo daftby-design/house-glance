@@ -12,6 +12,12 @@
       card.setConfig(config);
       document.body.append(card);
       window.demo = pretendHome(config, (hass) => (card.hass = hass));
+      // ?weather=snowy&outside=-2 tries another day
+      const q = new URLSearchParams(location.search);
+      const changes = {};
+      if (q.has('weather') && demo.states['weather.home']) changes['weather.home'] = [q.get('weather'), { cloud_coverage: null }];
+      if (q.has('outside') && demo.states['sensor.outdoor_temperature']) changes['sensor.outdoor_temperature'] = [q.get('outside')];
+      demo.send(changes);
     </script>
   </body>
 </html>

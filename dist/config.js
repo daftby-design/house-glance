@@ -9,6 +9,13 @@ export const MODELS = ['tv', 'speaker', 'vacuum', 'dryer', 'dehumidifier', 'frid
 export const FURNITURE = ['units', 'bed', 'sofa', 'table', 'bath', 'basin', 'rug', 'stairs'];
 const MODEL_FOR = { tv: 'tv', speaker: 'speaker', vacuum: 'vacuum', appliance: 'dryer', humidifier: 'dehumidifier', plug: 'plug', button: 'computer' };
 
+// a front door and a few windows, for a building whose settings don't mention any
+function plainOpenings(b, storeys) {
+  const wide = Array.isArray(b.size) && b.size[0] > 0 ? b.size[0] : 0;
+  const n = Math.max(1, Math.round(wide / 3));
+  return storeys.flatMap((_, storey) => ['front', 'back'].flatMap((side) => Array.from({ length: n }, (x, i) => ({ type: 'window', side, storey, along: ((i + 0.5) * wide) / n, width: Math.min(1.5, (wide / n) * 0.55) })).map((o, i) => (side === 'front' && !storey && i === n >> 1 && n > 1 ? { ...o, type: 'door', width: 0.95 } : o))));
+}
+
 export function readConfig(raw) {
   const bad = [];
   const say = (where, what) => bad.push(`${where}: ${what}`);
@@ -224,7 +231,7 @@ export function readConfig(raw) {
         const p = obj(p0, q) || {};
         return { shape: oneOf(p.shape, ['box', 'bay', 'glass'], 'box', `${q}.shape`), at: pair(p.at, null, `${q}.at`), size: pair(p.size, null, `${q}.size`, true), height: num(p.height, storeys[0], `${q}.height`), roof: roofOf(p.roof ?? 'flat', `${q}.roof`) };
       }),
-      openings: list(b.openings, `${w}.openings`).map((o0, n) => {
+      openings: (b.openings == null ? plainOpenings(b, storeys) : list(b.openings, `${w}.openings`)).map((o0, n) => {
         const q = `${w}.openings[${n}]`;
         const o = obj(o0, q) || {};
         const type = oneOf(o.type, ['window', 'door'], 'window', `${q}.type`);
@@ -314,6 +321,39 @@ export function readConfig(raw) {
     return item(`cam${i}`, { kind: 'camera', name: String(k.name ?? `Camera ${i + 1}`), entity: entity(k.entity, `${w}.entity`, true), at: pair(k.at, null, `${w}.at`), height: num(k.height, 2.6, `${w}.height`), facing: num(k.facing, 0, `${w}.facing`), post: !!k.post });
   });
 
+  // the sky. Without any settings it follows the sun; weather: false leaves the page white
+  const wx = typeof c.weather === 'string' ? { entity: c.weather } : c.weather === false ? {} : obj(c.weather, 'weather') || {};
+  const outside = { sky: c.weather !== false, weather: entity(wx.entity, 'weather.entity'), cloud: entity(wx.cloud, 'weather.cloud'), temperature: entity(wx.temperature, 'weather.temperature') };
+
+  const gd = obj(c.garden, 'garden') || {};
+  const line = (x0, w, height) => {
+    const x = obj(x0, w) || {};
+    return { from: pair(x.from, null, `${w}.from`), to: pair(x.to, null, `${w}.to`), height: num(x.height, height, `${w}.height`) };
+  };
+  const patch = (x0, w) => {
+    const x = obj(x0, w) || {};
+    return { at: pair(x.at, null, `${w}.at`), size: pair(x.size, null, `${w}.size`, true) };
+  };
+  const each = (k, f) => list(gd[k], `garden.${k}`).map((x, i) => f(x, `garden.${k}[${i}]`));
+  const garden = {
+    paving: gd.paving == null ? frontDrive(buildings) : each('paving', patch),
+    road: gd.road == null ? null : num(gd.road, 7, 'garden.road'),
+    walls: each('walls', (x, w) => line(x, w, 0.6)),
+    hedges: each('hedges', (x, w) => line(x, w, 1)),
+    flowers: each('flowers', (x, w) => line(x, w, 0)),
+    shrubs: each('shrubs', (x, w) => pair(x, null, w)),
+    trees: each('trees', (x, w) => pair(x, null, w)),
+    sheds: each('sheds', patch),
+    seasons: gd.seasons !== false,
+    car: null,
+  };
+  if (garden.trees.length > 5) say('garden.trees', 'can have up to 5 trees, so that phones can keep up');
+  const cr = obj(gd.car, 'garden.car');
+  if (cr) {
+    garden.car = { at: pair(cr.at, null, 'garden.car.at'), turn: num(cr.turn, 0, 'garden.car.turn'), colour: String(cr.colour ?? '#3f6f8c') };
+    if (!/^#[0-9a-f]{6}$/i.test(garden.car.colour)) say('garden.car.colour', `"${garden.car.colour}" should look like "#3f6f8c"`);
+  }
+
   const settings = list(c.settings, 'settings').map((s0, i) => {
     const w = `settings[${i}]`;
     const s = obj(s0, w) || {};
@@ -328,8 +368,18 @@ export function readConfig(raw) {
   });
 
   if (bad.length) throw new Error(`House at a glance can't use these settings:\n${bad.map((b) => `• ${b}`).join('\n')}`);
-  return { title: String(c.title ?? 'Home'), buildings, battery, ev, cameras, energy, settings, warnings, items, rooms, watch: findEntities(raw) };
+  return { title: String(c.title ?? 'Home'), buildings, battery, ev, cameras, energy, outside, garden, settings, warnings, items, rooms, watch: findEntities(raw).add('sun.sun') };
 }
+
+// paving along the front of every building, for a garden that doesn't say where it is
+const frontDrive = (buildings) => {
+  if (!buildings.length) return [];
+  const x0 = Math.min(...buildings.map((b) => b.at[0])) - 1.2;
+  const x1 = Math.max(...buildings.map((b) => b.at[0] + b.size[0])) + 1.2;
+  const front = Math.min(...buildings.map((b) => b.at[1]));
+  const back = Math.max(...buildings.map((b) => b.at[1]));
+  return [{ at: [x0, front - 5], size: [x1 - x0, back - front + 5.1] }];
+};
 
 // every entity id mentioned anywhere in the settings, so the page knows which changes matter to it
 export function findEntities(raw, found = new Set()) {

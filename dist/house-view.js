@@ -1,13 +1,15 @@
 // The 3D model: the buildings, what stands around them, the labels on top, and what happens when you touch it.
+// The buildings are solid. The temperature of a room is the colour of the light in its windows.
 // In the settings, a place is [x, y] as on a plan with the road at the bottom. In here x is the same and z is minus y.
-import { THREE, material, COLOURS, add, box, tube, extrude, roofOver, windowOn, doorOn, dispose } from './scene-kit.js';
+import { THREE, material, patterned, clearGlass, Lamp, COLOURS, add, box, tube, extrude, roofOver, windowOn, doorOn, dispose } from './scene-kit.js';
+import { Garden, tint } from './garden.js';
 import { RoomView } from './room-view.js';
 import { People } from './people.js';
+import { blend } from './weather.js';
 import { colourOf, clamp, mix, css } from './format.js';
 
 const SPREAD = Math.tan((13 * Math.PI) / 180); // half the camera's view angle
 const still = matchMedia('(prefers-reduced-motion: reduce)');
-const SEE = { shell: 0.12, slate: 0.55 }; // how solid the building you're looking at is
 const S1 = 'fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"';
 const ICONS = {
   light: `<path d="M9 18.2h6M10 21h4M12 3a6.3 6.3 0 0 0-3.9 11.2c.6.5.9 1.1.9 1.8h6c0-.7.3-1.3.9-1.8A6.3 6.3 0 0 0 12 3z" ${S1}/>`,
@@ -32,6 +34,7 @@ export class HouseView {
     this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.localClippingEnabled = true; // for the people seen through a window
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(26, 1, 1, 300);
     this.roomCamera = new THREE.PerspectiveCamera(26, 1, 1, 80);
@@ -47,6 +50,7 @@ export class HouseView {
     this.asked = null;
     this.ray = new THREE.Raycaster();
     this._plot();
+    this._paints();
     this.buildings = config.buildings.map((b) => this._building(b));
     if (config.battery) this._battery(config.battery);
     if (config.ev) this._charger(config.ev);
@@ -57,7 +61,7 @@ export class HouseView {
       this.scene.add(this.people.group);
       this.peopleZone = this._zone(this.people.group, -0.6, 1.7, 0, 1.9, -0.6, 0.6, 'people');
     }
-    this._motes();
+    this.garden = new Garden(this.scene, this.plot, config.garden, config.buildings);
     this._touch();
     this.watch = new ResizeObserver(() => this._size());
     this.watch.observe(stage);
@@ -98,10 +102,11 @@ export class HouseView {
     }
     const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
     this.plot = { x0, x1, z0, z1, cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, r: Math.hypot(x1 - x0, z1 - z0) / 2 };
-    const s = this.scene;
-    s.add(new THREE.HemisphereLight(0xffffff, 0xd9dde4, 2.1));
-    const sun = new THREE.DirectionalLight(0xffffff, 2);
-    const r = this.plot.r + 5;
+    const g = this.config.garden;
+    const around = [...g.trees, ...g.shrubs, ...[...g.walls, ...g.hedges].flatMap((w) => [w.from, w.to])].map(([x, y]) => Math.hypot(x - this.plot.cx, -y - this.plot.cz) + 2);
+    const r = Math.min(40, Math.max(this.plot.r + 5, ...around));
+    this.soft = new THREE.HemisphereLight(0xffffff, 0xd9dde4, 2.1);
+    const sun = (this.sun = new THREE.DirectionalLight(0xffffff, 2));
     sun.position.set(this.plot.cx - r * 0.8, r * 1.6, this.plot.cz + r * 1.3);
     sun.target.position.set(this.plot.cx, 0, this.plot.cz);
     sun.castShadow = true;
@@ -110,58 +115,61 @@ export class HouseView {
     sun.shadow.radius = 6;
     sun.shadow.bias = -0.0006;
     sun.shadow.normalBias = 0.03;
-    s.add(sun, sun.target);
-    const ground = add(s, new THREE.CircleGeometry(r * 5, 64), new THREE.ShadowMaterial({ opacity: 0.13 }), 0, 0, 0, false);
-    ground.rotation.x = -Math.PI / 2;
-    const patch = (za, zb, c) => {
-      const o = add(s, new THREE.PlaneGeometry(x1 - x0 + 2.4, zb - za), material(c), (x0 + x1) / 2, -0.02, (za + zb) / 2, false);
-      o.rotation.x = -Math.PI / 2;
+    this.scene.add(this.soft, sun, sun.target);
+  }
+
+  _paints() {
+    const white = { emissive: 0xc4d2f2 }; // white paint keeps a little light of its own, so that it stays white at night
+    this.paint = {
+      wall: patterned(material(COLOURS.wall, white), 'plain'),
+      bay: patterned(material(COLOURS.wall, { ...white, side: 2 }), 'plain'),
+      frame: material(COLOURS.white, white),
+      slate: patterned(material(COLOURS.slate, { side: 2 }), 'tiles'),
+      flat: material(COLOURS.flat),
+      dark: material(COLOURS.dark),
+      brick: patterned(material(COLOURS.brick), 'bricks'),
+      glass: material(0x2c394f, { roughness: 0.22 }),
+      pane: material(0xdfe8ee, { transparent: true, opacity: 0.42, depthWrite: false, roughness: 0.2 }),
     };
-    patch(z1 - 0.01, z1 + 4.6, 0xe9e3d8);
-    patch(z0 - 1.6, z1, 0xcbdcb9);
   }
 
   _building(b) {
     const g = new THREE.Group();
-    const inner = new THREE.Group();
     g.position.set(b.at[0], 0, -b.at[1]);
     this.scene.add(g);
-    g.add(inner);
-    const shell = new THREE.Group();
-    g.add(shell);
     const [w, d] = b.size;
     const h = b.height;
-    const see = (c, kind, more) => {
-      const m = material(c, { transparent: true, ...more });
-      m.userData.kind = kind;
-      return m;
-    };
-    const m = {
-      wall: see(COLOURS.wall, 'shell'), frame: see(COLOURS.white, 'shell'), glass: see(COLOURS.glass, 'shell', { roughness: 0.3 }),
-      slate: see(COLOURS.slate, 'slate', { side: 2 }), flat: see(COLOURS.flat, 'slate'), dark: see(COLOURS.dark, 'slate'), brick: see(COLOURS.brick, 'slate'),
-      pane: see(0xdfe8ee, 'pane', { depthWrite: false }),
-    };
-    box(shell, 0, w, 0, h, -d, 0, m.wall);
+    const m = this.paint;
+    const house = { b, g, volumes: [], panes: [], centre: [b.at[0] + w / 2, -b.at[1] - d / 2] };
+    for (const a of b.areas) {
+      const own = a.rooms.filter((r) => r.at);
+      for (const r of own.length ? own : [null]) house.volumes.push(this._volume(house, a, r));
+    }
+    box(g, 0, w, 0, h, -d, 0, m.wall);
     let up = 0;
     for (const s of b.storeys.slice(0, -1)) {
       up += s;
-      box(shell, -0.03, w + 0.03, up - 0.08, up + 0.08, -d - 0.03, 0.03, m.frame);
+      box(g, -0.04, w + 0.04, up - 0.07, up + 0.07, -d - 0.04, 0.04, m.frame);
     }
-    roofOver(shell, w, d, h, b.roof, m);
+    roofOver(g, w, d, h, b.roof, m);
     for (const p of b.parts) {
       const q = new THREE.Group();
       q.position.set(p.at[0], 0, -p.at[1]);
-      shell.add(q);
+      g.add(q);
       const [pw, pd] = p.size;
       if (p.shape === 'bay') {
         // at is its front left corner, and it reaches back by its depth. The front corners are cut off
         const cut = Math.min(pw * 0.2, pd);
-        const o = add(q, extrude([[0, -pd], [cut, 0], [pw - cut, 0], [pw, -pd]], p.height), see(COLOURS.wall, 'shell', { side: 2 }));
+        const o = add(q, extrude([[0, -pd], [cut, 0], [pw - cut, 0], [pw, -pd]], p.height), m.bay);
         o.rotation.x = -Math.PI / 2;
         o.scale.y = -1;
         roofOver(q, pw, pd, p.height, p.roof, m);
       } else if (p.shape === 'glass') {
-        box(q, 0, pw, 0, p.height, -pd, 0, m.pane, false);
+        // it takes the colour of the area that stands in it, if there is one
+        const own = house.volumes.find((v) => v.x + v.w / 2 > p.at[0] && v.x + v.w / 2 < p.at[0] + pw && v.y + v.d / 2 > p.at[1] && v.y + v.d / 2 < p.at[1] + pd);
+        const pane = own ? m.pane.clone() : m.pane;
+        if (own) house.panes.push({ pane, lamp: own.lamp });
+        box(q, 0, pw, 0, p.height, -pd, 0, pane, false);
         for (const x of [0, pw / 2 - 0.04, pw - 0.09]) for (const z of [-pd, -0.09]) box(q, x, x + 0.09, 0, p.height, z, z + 0.09, m.frame);
         for (const z of [-pd, -0.09]) box(q, 0, pw, p.height - 0.05, p.height + 0.07, z, z + 0.09, m.frame);
         for (const x of [0, pw - 0.09]) box(q, x, x + 0.09, p.height - 0.05, p.height + 0.07, -pd, 0, m.frame);
@@ -179,91 +187,92 @@ export class HouseView {
       }
     }
     // openings: along is measured from the left corner as you stand outside facing that side
+    const spot = (s, along, y, wide, out) => {
+      const [x, z, turn] = side[s];
+      const [c, n] = [Math.cos(turn), Math.sin(turn)];
+      return { side: s, turn, n: [n, c], wide, p: [b.at[0] + x + along * c + out * n, y, -b.at[1] + z - along * n + out * c] };
+    };
     const side = { front: [0, 0, 0], back: [w, -d, Math.PI], right: [w, 0, Math.PI / 2], left: [0, -d, -Math.PI / 2] };
     for (const o of b.openings) {
       const q = new THREE.Group();
       const [x, z, turn] = side[o.side];
       q.position.set(x, 0, z);
       q.rotation.y = turn;
-      shell.add(q);
+      g.add(q);
       const face = new THREE.Group();
       face.position.z = o.out;
       q.add(face);
       const y = b.storeys.slice(0, o.storey).reduce((a, v) => a + v, 0);
       const [a, c] = [o.along - o.width / 2, o.along + o.width / 2];
-      if (o.type === 'door') doorOn(face, a, c, y, m);
-      else windowOn(face, a, c, y + b.storeys[o.storey] * 0.34, y + b.storeys[o.storey] * 0.86, m);
+      // the room behind it lights it
+      const from = { front: [o.along, 0], back: [w - o.along, d], right: [w, o.along], left: [0, d - o.along] }[o.side];
+      const gap = (v) => Math.hypot(Math.max(v.x - from[0], 0, from[0] - v.x - v.w), Math.max(v.y - from[1], 0, from[1] - v.y - v.d));
+      const room = house.volumes.filter((v) => v.area.storey === o.storey && gap(v) < 1.2).sort((p, q) => gap(p) - gap(q))[0];
+      const lit = room ? { ...m, glass: room.lamp.glass } : m;
+      if (o.type === 'door') {
+        doorOn(face, a, c, y, lit);
+        continue;
+      }
+      const [low, high] = [y + b.storeys[o.storey] * 0.34, y + b.storeys[o.storey] * 0.86];
+      windowOn(face, a, c, low, high, lit);
+      if (room) {
+        room.lamp.around(face, a, c, low, high);
+        room.spots.push(spot(o.side, o.along, high, o.width, o.out));
+      }
+      if (o.side === 'front' && !o.storey && !(house.pane?.width >= o.width)) house.pane = { x: b.at[0] + o.along, z: -b.at[1] + o.out, width: o.width, low, high };
     }
+    // where the label of a room without a window goes: on its outside walls
+    for (const v of house.volumes)
+      if (!v.spots.length) {
+        const y = v.low + v.h * 0.7;
+        const walls = [v.y < 0.3 && ['front', v.x + v.w / 2, v.w], v.x + v.w > w - 0.3 && ['right', v.y + v.d / 2, v.d], v.y + v.d > d - 0.3 && ['back', w - v.x - v.w / 2, v.w], v.x < 0.3 && ['left', d - v.y - v.d / 2, v.d]].filter(Boolean);
+        v.spots = walls.map(([side, along, wide]) => spot(side, along, y, wide * 0.6, 0));
+        if (!walls.length) v.spots = ['front', 'right', 'back', 'left'].map((q) => ({ ...spot(q, 0, y, 1, 0), p: [b.at[0] + v.x + v.w / 2, y, -b.at[1] - v.y - v.d / 2] }));
+      }
     const top = h + (/gable|hip/.test(b.roof.type) ? b.roof.height : 0);
     for (const [x, y] of b.chimneys) {
-      box(shell, x - 0.42, x + 0.42, top - 1.2, top + 0.9, -y - 0.35, -y + 0.35, m.brick);
-      box(shell, x - 0.5, x + 0.5, top + 0.88, top + 1, -y - 0.43, -y + 0.43, m.dark);
-      for (const q of [-0.2, 0.2]) tube(shell, 0.13, 0.16, 0.42, m.brick, x + q, top + 1.2, -y);
+      box(g, x - 0.42, x + 0.42, top - 1.2, top + 0.9, -y - 0.35, -y + 0.35, m.brick);
+      box(g, x - 0.5, x + 0.5, top + 0.88, top + 1, -y - 0.43, -y + 0.43, m.dark);
+      for (const q of [-0.2, 0.2]) tube(g, 0.13, 0.16, 0.42, m.brick, x + q, top + 1.2, -y);
     }
-    // While you look into the building, a first pass that only marks depth keeps its far walls from showing through its near ones
-    const mark = new THREE.MeshBasicMaterial({ colorWrite: false, side: 2 });
-    mark.transparent = true;
-    const meshes = [];
-    shell.traverse((o) => o.isMesh && meshes.push(o));
-    for (const o of meshes) {
-      o.renderOrder = 2;
-      if (o.material === m.pane) continue;
-      const p = new THREE.Mesh(o.geometry, mark);
-      p.position.copy(o.position);
-      p.quaternion.copy(o.quaternion);
-      p.scale.copy(o.scale);
-      p.renderOrder = 1;
-      o.parent.add(p);
-    }
-    const paints = new Set(meshes.map((o) => o.material));
     const zone = this._zone(g, 0, w, 0, top, -d, 0, `building:${b.id}`);
     const extra = b.parts.map((p) => this._zone(g, p.at[0], p.at[0] + p.size[0], 0, p.height, -p.at[1] - p.size[1], -p.at[1], `building:${b.id}`));
 
-    const out = { b, g, inner, shell, meshes, paints, top, zone: [zone, ...extra], v: { shell: 1, slate: 1, in: 0 }, volumes: [], centre: [b.at[0] + w / 2, -b.at[1] - d / 2] };
-    for (const a of b.areas) {
-      const own = a.rooms.some((r) => r.at);
-      for (const r of own ? a.rooms.filter((x) => x.at) : [null]) out.volumes.push(this._volume(out, a, r));
-    }
-    if (b.hot_water) out.tank = this._tank(out, b.hot_water);
-    if (b.solar) this._panels(out, b.solar);
-    return out;
+    house.top = top;
+    house.zone = [zone, ...extra];
+    if (b.hot_water) house.tank = this._tank(house, b.hot_water);
+    if (b.solar) this._panels(house, b.solar);
+    return house;
   }
 
-  // the coloured block that stands for an area, or for one of its rooms if the rooms have places of their own
+  // the space an area takes up, or one of its rooms if the rooms have places of their own. It is there to be tapped, and isn't drawn
   _volume(house, area, room) {
-    const { b, inner } = house;
+    const { b, g } = house;
     const [x, y] = room ? room.at : area.at;
     const [w, d] = room ? room.size : area.size;
-    const low = b.storeys.slice(0, area.storey).reduce((a, v) => a + v, 0) + 0.16;
-    const high = low + b.storeys[area.storey] - 0.3;
-    const m = new THREE.MeshStandardMaterial({ color: 0x969da8, roughness: 1, emissiveIntensity: 0.22, transparent: true });
-    const o = box(inner, x + 0.13, x + w - 0.13, low, high, -y - d + 0.13, -y - 0.13, m, false);
-    o.receiveShadow = false;
-    const line = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry), new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 }));
-    o.add(line);
-    this.zones.push({ id: area.id, mesh: o, house, area, room });
-    const el = this._tag('', '', null);
+    const low = b.storeys.slice(0, area.storey).reduce((a, v) => a + v, 0);
+    const h = b.storeys[area.storey];
+    const mesh = this._zone(g, x, x + w, low, low + h, -y - d, -y, null);
+    this.zones.push({ id: area.id, mesh, house, area, room });
+    const el = this._tag('tp', '', null);
     const plug = document.createElement('i');
     plug.className = 'pg';
     plug.innerHTML = icon('plug');
     const inside = (room ? [room] : area.rooms).filter((r) => r.inside);
     if (inside.length) el.append(plug);
-    return { house, area, room, mesh: o, line, rest: o.position.clone(), w: w - 0.26, d: d - 0.26, h: high - low, v: { y: 0, z: 0, o: 0 }, el, plug, inside, label: el };
+    return { house, area, room, x, y, w, d, h, low, el, plug, inside, lamp: new Lamp(), spots: [] };
   }
 
   _tank(house, hw) {
-    const { b, inner } = house;
     const g = new THREE.Group();
-    const low = b.storeys.slice(0, hw.storey).reduce((a, v) => a + v, 0);
-    g.position.set(hw.at[0], low + 0.2, -hw.at[1]);
-    inner.add(g);
+    house.g.add(g);
     const water = tube(g, 0.41, 0.41, 1, new THREE.MeshStandardMaterial({ color: 0x2670e2, roughness: 0.6, emissiveIntensity: 0.25 }), 0, 0.5, 0, false);
-    tube(g, 0.46, 0.46, 1.5, new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, roughness: 0.1, depthWrite: false }), 0, 0.75, 0, false).renderOrder = 3;
+    tube(g, 0.46, 0.46, 1.5, clearGlass(), 0, 0.75, 0, false).renderOrder = 4;
     for (const y of [0.02, 1.5]) add(g, new THREE.TorusGeometry(0.46, 0.035, 10, 60), material(COLOURS.dark), 0, y, 0, false).rotation.x = Math.PI / 2;
     const el = this._tag('pill hw', hw.name, `Show ${hw.name.toLowerCase()}`, () => this.ui.pick(hw.id));
     el.prepend(document.createElement('u'));
     this.zones.push({ id: hw.id, mesh: this._zone(g, -0.6, 0.6, 0, 1.6, -0.6, 0.6, null), house });
-    return { hw, g, water, rest: g.position.clone(), v: { p: 0 }, el };
+    return { hw, g, water, out: 0, el };
   }
 
   _panels(house, s) {
@@ -312,11 +321,7 @@ export class HouseView {
     const reach = (s.rows * (flat ? 2.3 : ph)) / 2;
     const zone = this._zone(at, (-s.columns * 1.06) / 2, (s.columns * 1.06) / 2, -0.1, 0.9, -reach, reach, null);
     this.zones.push({ id: s.id, mesh: zone, house, solar: true });
-    const paints = new Set();
-    host.traverse((o) => o.isMesh && o.material !== NOTHING && paints.add(o.material));
-    paints.forEach((m) => (m.transparent = true));
-    at.traverse((o) => o.isMesh && (o.renderOrder = 4));
-    house.solar = { s, cells, at, paints };
+    house.solar = { s, cells, at };
     const el = this._tag('quiet go cam gh', s.name, `Show ${s.name.toLowerCase()}`, () => this.ui.pick(s.id));
     el.insertAdjacentHTML('afterbegin', icon('solar'));
     house.solar.el = el;
@@ -393,21 +398,9 @@ export class HouseView {
     return { c, g, head, beam, face, el };
   }
 
-  // specks that drift up inside the rooms, faster when it's warmer
-  _motes() {
-    const n = 110;
-    this.seeds = Array.from({ length: n }, () => ({ x: Math.random(), y: Math.random(), z: Math.random() }));
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
-    this.motes = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 0.085, transparent: true, opacity: 0.5, depthTest: false }));
-    this.motes.renderOrder = 8;
-    this.motes.frustumCulled = false;
-    this.scene.add(this.motes);
-  }
-
   _zone(g, x0, x1, y0, y1, z0, z1, id) {
     const o = box(g, x0, x1, y0, y1, z0, z1, NOTHING, false);
-    o.receiveShadow = false;
+    o.visible = false; // a tap still finds it
     o.userData.id = id;
     return o;
   }
@@ -484,6 +477,7 @@ export class HouseView {
       if (e.pointerType === 'mouse' && !this.inRoom) this.tilt = clamp(this.tilt + dy * 0.005, 0.08, 1.05);
     });
     const end = (e) => {
+      if (!from) return; // the press began on a label
       from = null;
       this.dragging = false;
       if (moved >= 7 || e.type !== 'pointerup') return;
@@ -529,7 +523,7 @@ export class HouseView {
     if (this.people?.group.visible && this._far(this.peopleZone) < 1e8) return void this.people.startDance();
     const sel = ui.selected;
     const solar = first(this.zones.filter((z) => z.solar));
-    const block = first(this.zones.filter((z) => z.area && z.house === here && z.mesh.material.opacity > 0.3 && (sel?.kind !== 'area' || z.id === sel.id)));
+    const block = first(this.zones.filter((z) => z.area && z.house === here && (sel?.kind !== 'area' || z.id === sel.id)));
     if (solar && solar.far < Math.min(block?.far ?? Infinity, solar.z.house === here ? Infinity : wall + 0.6) && solar.far <= wall + 1) return void ui.pick(solar.z.id);
     if (sel && sel.kind !== 'area') return void ui.pick(sel.id);
     if (!sel && others && wall < (block?.far ?? this._far(...here.zone))) return void ui.open(others.h.b);
@@ -581,11 +575,19 @@ export class HouseView {
       this.goTurn = cam.face + 0.6;
       this.goTilt = 0.24;
     } else {
-      this.goTurn = { battery: 0.12, ev: 0.12, solar: item?.slope === 'back' ? Math.PI - 0.4 : -0.45, area: -0.4, water: -0.35 }[item?.kind] ?? (this.ui.building === this.config.buildings[0] ? -0.5 : -0.35);
-      this.goTilt = { battery: 0.14, ev: 0.14, solar: 0.5, area: 0.42, water: 0.4 }[item?.kind] ?? 0.3;
+      this.goTurn = { battery: 0.12, ev: 0.12, solar: item?.slope === 'back' ? Math.PI - 0.4 : -0.45, area: this._side(item) - 0.35, water: -0.3 }[item?.kind] ?? (this.ui.building === this.config.buildings[0] ? -0.5 : -0.35);
+      this.goTilt = { battery: 0.14, ev: 0.14, solar: 0.5, area: 0.2, water: 0.16 }[item?.kind] ?? 0.24;
     }
     // the short way round
     this.goTurn += Math.round((this.turn - this.goTurn) / (2 * Math.PI)) * 2 * Math.PI;
+  }
+
+  // the side of the building that shows most of an area's windows, as a turn of the camera
+  _side(area) {
+    if (area?.kind !== 'area') return 0;
+    const wide = {};
+    for (const v of this.buildings.flatMap((h) => h.volumes)) if (v.area === area) for (const s of v.spots) wide[s.turn] = (wide[s.turn] || 0) + s.wide * (s.side === 'front' ? 1.6 : 1);
+    return +(Object.keys(wide).sort((p, q) => wide[q] - wide[p])[0] ?? 0);
   }
 
   _room(room) {
@@ -614,9 +616,10 @@ export class HouseView {
 
   // ---- every frame
   _frame(t) {
-    if (!this.stage.clientHeight) return;
     const dt = clamp((t - this.last) / 1000, 0, 0.05);
     this.last = t;
+    const outside = this.ui.sky(t, dt);
+    if (!this.stage.clientHeight) return;
     const quick = still.matches || this.first !== false;
     const k = quick ? 1 : 1 - Math.exp(-dt * 5);
     for (const [id, v] of Object.entries(this.ui.readings())) this.cur[id] = v == null ? null : this.cur[id] == null ? v : this.cur[id] + (v - this.cur[id]) * (quick ? 1 : 1 - Math.exp(-dt * 2.6));
@@ -653,7 +656,7 @@ export class HouseView {
       if (Math.abs(this.goTurn - this.turn) < 0.003) this.goTurn = null;
     }
     if (this.inRoom) this._frameRoom(t, dt, k);
-    else this._frameHouse(t, dt, k);
+    else this._frameHouse(t, k, outside);
     this.first = false;
   }
 
@@ -662,7 +665,7 @@ export class HouseView {
     return this.eye;
   }
 
-  _frameHouse(t, dt, k) {
+  _frameHouse(t, k, o) {
     const { ui, plot, camera, stage } = this;
     const aspect = stage.clientWidth / Math.max(1, stage.clientHeight);
     const sel = ui.selected;
@@ -674,21 +677,21 @@ export class HouseView {
     let goal;
     if (sel?.kind === 'area') {
       const mine = here.volumes.filter((v) => v.area === sel);
-      const p = mine[0].mesh.position;
-      const x0 = Math.min(...mine.map((v) => v.rest.x - v.w / 2));
-      const x1 = Math.max(...mine.map((v) => v.rest.x + v.w / 2));
-      const deep = Math.max(...mine.map((v) => v.d));
-      goal = { x: b.at[0] + (x0 + x1) / 2, y: p.y + 1.1, z: -b.at[1] + this._out(here, sel) - deep / 2 - sel.at[1], d: fit(Math.hypot(x1 - x0, deep) / 2 + 1.2, 9) };
-    } else if (sel?.kind === 'water') goal = { x: b.at[0] + w / 2, y: 3.4, z: -b.at[1] + 2, d: fit(4.6, 10) };
-    else if (sel?.kind === 'solar') {
+      const x0 = Math.min(...mine.map((v) => v.x));
+      const x1 = Math.max(...mine.map((v) => v.x + v.w));
+      const y0 = Math.min(...mine.map((v) => v.y));
+      const y1 = Math.max(...mine.map((v) => v.y + v.d));
+      goal = { x: b.at[0] + (x0 + x1) / 2, y: mine[0].low + mine[0].h / 2 + (stage.clientWidth > 600 ? 0.7 : 1.5), z: -b.at[1] - (y0 + y1) / 2, d: fit(Math.hypot(x1 - x0, y1 - y0) / 2 + 1.1, 9.4) };
+    } else if (sel?.kind === 'water') goal = { x: b.at[0] + w / 2, y: 2.7, z: -b.at[1] + 2, d: fit(4.8, 10.5) };
+        else if (sel?.kind === 'solar') {
       const at = this.buildings.find((h) => h.solar?.s === sel).solar.at.getWorldPosition(new THREE.Vector3());
       goal = { x: at.x, y: at.y + 0.6, z: at.z, d: fit(sel.columns * 0.55 + 2, 10) };
     } else if (sel?.kind === 'camera') goal = { x: sel.at[0], y: sel.height + 2.4, z: -sel.at[1], d: fit(4.6, 9) };
     else if (sel) goal = { x: sel.at[0], y: 2, z: -sel.at[1], d: fit(4.4, 9) };
     else {
       const r = Math.hypot(w, d) / 2;
-      const wide = r * 1.22 + Math.max(0, plot.r - r) * 0.28 + 0.6;
-      goal = { x: mix(here.centre[0], plot.cx, 0.3), y: here.top * 0.47, z: here.centre[1] * 0.7 + plot.cz * 0.3, d: fit(wide, here.top + 5.5) };
+      const wide = r * 1.22 + Math.max(0, plot.r - r) * 0.2 + 0.5;
+      goal = { x: mix(here.centre[0], plot.cx, 0.22), y: here.top * 0.5, z: here.centre[1] * 0.7 + plot.cz * 0.3, d: fit(wide, here.top + 4.6) };
     }
     const eye = this._ease(goal, k);
     const a = this.turn + (still.matches ? 0 : Math.sin(t / 2600) * 0.05);
@@ -697,69 +700,66 @@ export class HouseView {
     camera.lookAt(eye.x, eye.y, eye.z);
     camera.updateMatrixWorld();
 
-    // ---- buildings: solid, except the one you're looking into
+    this._light(o, here, sel, k);
     for (const h of this.buildings) {
-      const mine = h === here;
-      const outside = sel && !['area', 'water'].includes(sel.kind);
-      const want = !mine ? (sel && sel.kind !== 'solar' ? { shell: 0.28, slate: 0.28, in: 0 } : { shell: 1, slate: 1, in: 0 }) : !sel ? { ...SEE, in: 1 } : outside ? (sel.kind === 'solar' ? { ...SEE, slate: 0.85, in: 0.9 } : { shell: 0.1, slate: 0.12, in: 0.2 }) : { shell: 0.06, slate: 0.09, in: 1 };
-      for (const q in want) h.v[q] += (want[q] - h.v[q]) * k;
-      for (const m of h.paints) m.opacity = h.v[m.userData.kind === 'slate' ? 'slate' : 'shell'] * (m.userData.kind === 'pane' ? 0.45 : 1);
-      const solid = h.v.shell > 0.6;
-      if (h.solid !== solid) {
-        h.solid = solid;
-        h.meshes.forEach((o) => (o.castShadow = solid && o.material.userData.kind !== 'pane'));
-      }
-      h.inner.visible = h.v.in > 0.03;
-      for (const v of h.volumes) {
-        const picked = sel?.kind === 'area' && v.area === sel;
-        const dim = sel?.kind === 'area' ? (picked ? 0.95 : 0.14) : sel?.kind === 'water' ? 0.18 : 0.93;
-        const out = picked ? this._out(h, sel) : 0;
-        const lift = sel?.kind === 'area' && !picked && v.area.storey > sel.storey ? 2.4 : 0;
-        v.v.o += (dim - v.v.o) * k;
-        v.v.y += (lift - v.v.y) * k;
-        v.v.z += (out - v.v.z) * k;
-        v.mesh.position.set(v.rest.x, v.rest.y + v.v.y, v.rest.z + v.v.z);
-        v.mesh.material.opacity = v.v.o * h.v.in;
-        v.line.material.opacity = 0.7 * v.v.o * h.v.in;
-        this._paint(v.mesh.material, colourOf('air', this.cur[v.room ? v.room.id : v.area.id]));
-      }
       if (h.tank) {
-        const { g, hw, water, rest, v } = h.tank;
-        const picked = sel === hw;
-        v.p += ((picked ? 1 : 0) - v.p) * k;
-        g.visible = v.p > 0.02;
-        g.scale.setScalar(mix(1, 2.2, v.p));
-        g.position.set(mix(rest.x, h.b.size[0] / 2, v.p), mix(rest.y, 0.3, v.p), mix(rest.z, 2.6, v.p));
+        // the tank stands indoors, and comes out to the front when it's picked
+        const { hw, g, water } = h.tank;
+        const was = h.tank.out;
+        const out = (h.tank.out += ((sel === hw ? 1 : 0) - was) * k);
+        g.visible = out > 0.02;
+        g.scale.setScalar(2.1 * out);
+        g.position.set(h.b.size[0] / 2, 0.1, 2.9);
         const c = this.cur[hw.id];
         const full = Math.max(0.015, clamp(((c ?? 15) - 15) / (hw.full_at - 15), 0, 1)) * 1.44;
         water.scale.y = full;
         water.position.y = 0.03 + full / 2;
-        this._paint(water.material, colourOf('water', c));
+        tint(water.material, colourOf('water', c));
+        water.material.emissive.copy(water.material.color);
       }
-      if (h.solar) {
-        // the panels fade with the roof they stand on
-        const o = clamp((h.v.slate - 0.12) / 0.35, 0, 1);
-        h.solar.at.visible = o > 0.02;
-        h.solar.paints.forEach((m) => (m.opacity = o));
-      }
-      h.solar?.cells.forEach((o, i) => (o.material.emissiveIntensity = !(this.cur[h.solar.s.id] > 10) ? 0 : still.matches ? 0.1 : 0.05 + 0.55 * Math.pow(Math.max(0, Math.sin(t / 900 - (i % h.solar.s.columns) * 0.5 - Math.floor(i / h.solar.s.columns) * 0.8)), 8)));
+      h.solar?.cells.forEach((q, i) => (q.material.emissiveIntensity = !(this.cur[h.solar.s.id] > 10) ? 0 : still.matches ? 0.1 : 0.05 + 0.55 * Math.pow(Math.max(0, Math.sin(t / 900 - (i % h.solar.s.columns) * 0.5 - Math.floor(i / h.solar.s.columns) * 0.8)), 8)));
     }
+    this.garden.live(t, k, o, { still: still.matches, clear: sel?.kind === 'water' });
     this._things(t, k, sel);
-    this._drift(t, dt, here, !sel);
     this._guests(t, k, here, a, !sel);
     this.renderer.render(this.scene, camera);
     this._labels(a, here, sel, eye.d);
     this.fly?.(sel, (kind, n) => this._anchors(kind, n, here));
   }
 
-  // how far a picked area slides toward the road, so nothing stands in front of it
-  _out(h, area) {
-    return area.at[1] + 2.2;
-  }
-
-  _paint(m, c) {
-    m.color.setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace);
-    m.emissive.copy(m.color);
+  // daylight or moonlight on the model, and the light in the windows
+  _light(o, here, sel, k) {
+    const dark = 1 - o.light;
+    const slow = k === 1 ? 1 : 0.05;
+    const to = (v, goal) => v + (goal - v) * slow;
+    const { soft, sun, paint } = this;
+    soft.intensity = to(soft.intensity, 1.25 + 0.85 * o.light);
+    soft.color.setRGB(1 - 0.3 * dark, 1 - 0.18 * dark, 1);
+    soft.groundColor.setRGB(mix(0.7, 0.16, dark), mix(0.73, 0.2, dark), mix(0.78, 0.36, dark));
+    sun.intensity = to(sun.intensity, 1.75 * dark * (1 - o.glow) + 1.1 * o.glow + o.light * (1 - o.glow) * (2 - 0.9 * o.grey));
+    sun.color.setRGB(1 - 0.16 * dark * (1 - o.glow), 1 - 0.08 * dark * (1 - o.glow) - 0.2 * o.glow, 1 - 0.42 * o.glow);
+    for (const m of [paint.wall, paint.bay, paint.frame]) m.emissiveIntensity = 0.08 + 0.09 * dark;
+    if (this.garden.dress(o)) for (const q of ['slate', 'flat']) tint(paint[q], this.garden.cold(COLOURS[q], 0.92, 0.45));
+    const unlit = blend([44, 57, 79], [46, 60, 98], dark);
+    tint(paint.glass, unlit);
+    for (const h of this.buildings) {
+      for (const v of h.volumes) {
+        // only the building you're looking at is lit, and only what was picked in it
+        const want = h !== here ? 0 : !sel ? 1 : sel.kind === 'area' ? +(v.area === sel) : sel.kind === 'water' ? +(v.area.storey === sel.storey) : 0;
+        const { lamp } = v;
+        lamp.on = lamp.on == null ? want : lamp.on + (want - lamp.on) * k;
+        const c = colourOf('air', this.cur[v.room ? v.room.id : v.area.id]);
+        tint(lamp.glass, unlit);
+        lamp.glass.emissive.setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace);
+        lamp.glass.emissiveIntensity = lamp.on * (1.05 + 0.25 * dark);
+        tint(lamp.spill, c.map((x) => Math.min(255, x + 20)));
+        lamp.spill.opacity = lamp.on * (0.3 + 0.3 * dark);
+      }
+      for (const { pane, lamp } of h.panes) {
+        pane.emissive.copy(lamp.glass.emissive);
+        pane.emissiveIntensity = lamp.on * (0.5 + 0.3 * dark);
+      }
+    }
   }
 
   _things(t, k, sel) {
@@ -800,76 +800,67 @@ export class HouseView {
     });
   }
 
-  _drift(t, dt, h, show) {
-    this.motes.visible = show && h.v.in > 0.8;
-    if (!this.motes.visible) return;
-    const at = this.motes.geometry.attributes.position;
-    this.seeds.forEach((s, i) => {
-      const v = h.volumes[i % h.volumes.length];
-      const c = this.cur[v.room ? v.room.id : v.area.id] ?? 15;
-      if (!still.matches) s.y = (s.y + dt * clamp((c - 13) * 0.035, 0.02, 0.4)) % 1;
-      const o = v.mesh.getWorldPosition(new THREE.Vector3());
-      at.setXYZ(i, o.x + (s.x - 0.5) * (v.w - 0.3) + Math.sin(t / 900 + i) * 0.06, o.y + (s.y - 0.5) * (v.h - 0.2), o.z + (s.z - 0.5) * (v.d - 0.3));
-    });
-    at.needsUpdate = true;
-  }
-
+  // guests: in, they are dark figures in the widest window downstairs. Out, they stand at the front
   _guests(t, k, h, a, show) {
     if (!this.people) return;
-    const g = this.ui.guests(h.b);
     const p = this.people;
-    if (this.host !== h) {
-      this.host = h;
-      this.walk = null;
-      this.seen = 0;
+    const g = show ? this.ui.guests(h.b) : null;
+    const want = g === 'out' ? 'out' : g && h.pane ? 'in' : null;
+    if (this.host !== h) Object.assign(this, { host: h, place: want, seen: 0 });
+    // fade out where they were before they turn up somewhere else
+    this.seen += ((want && want === this.place ? 1 : 0) - this.seen) * k;
+    if (want !== this.place && this.seen < 0.03) this.place = want;
+    p.group.visible = !!this.place && this.seen > 0.02;
+    if (!p.group.visible) return;
+    const away = this.place === 'out';
+    if (away) {
+      const [x, z] = [h.b.at[0], -h.b.at[1] + 2.3];
+      const car = this.config.garden.car?.at;
+      const spot = [0.45, 0.15, 0.8].map((f) => x + h.b.size[0] * f).sort((q, r) => (car ? Math.min(3.5, Math.hypot(r - car[0], z + car[1])) - Math.min(3.5, Math.hypot(q - car[0], z + car[1])) : 0))[0];
+      p.group.position.set(spot, 0, z);
+      p.group.scale.set(1, 1, 1);
+    } else {
+      const { x, z, width, low, high } = h.pane;
+      const wide = clamp(width / 2, 0.75, 1.1);
+      p.group.position.set(x - 0.52 * wide, 0, z + 0.085);
+      p.group.scale.set(wide, (high - 0.1) / 2.1, 0.03);
+      const edge = (nx, ny, c) => new THREE.Plane(new THREE.Vector3(nx, ny, 0), c);
+      this.edges ??= new Map();
+      if (!this.edges.has(h)) this.edges.set(h, [edge(1, 0, width / 2 - x), edge(-1, 0, width / 2 + x), edge(0, 1, -low), edge(0, -1, high)]);
     }
-    this.seen += ((g && show ? 1 : 0) - this.seen) * k;
-    p.group.visible = this.seen > 0.02;
-    const want = g === 'out' ? 1 : 0;
-    this.walk ??= want;
-    const before = this.walk;
-    this.walk += (want - this.walk) * k * 0.5;
-    if (Math.abs(want - this.walk) < 0.02) this.walk = want;
-    const [w] = h.b.size;
-    p.group.position.set(h.b.at[0] + w * mix(0.2, 0.45, this.walk), 0.14 * (1 - this.walk), -h.b.at[1] + mix(-1.7, 2.7, this.walk));
-    if (p.group.visible) p.live(t, { walk: Math.sign(this.walk - before) * (this.walk !== want ? 1 : 0), facing: a, outside: this.walk, opacity: this.seen * 0.96, still: still.matches });
+    p.live(t, { facing: away ? a : 0, outside: away, opacity: this.seen * 0.96, still: still.matches, edges: away ? null : this.edges.get(h) });
   }
 
   _labels(a, here, sel, far) {
     const { ui, camera, stage } = this;
     const px = stage.clientHeight / (2 * SPREAD * far);
-    const size = clamp(px * 1.35, 21, 56);
+    const size = clamp(px * 0.66, 15, 26);
     const clear = !sel;
-    const readings = [];
-    // each reading sits on the side of its block that faces you most, unless another block is in the way
-    const sides = [[0, 1], [1, 0], [0, -1], [-1, 0]].map(([x, z]) => ({ x, z, faces: x * Math.sin(a) + z * Math.cos(a) }));
+    const chips = []; // the first ones get the best places
+    // each temperature is just above a window of its own, on the side that faces you most
     for (const h of this.buildings)
       for (const v of h.volumes) {
-        const picked = v.area === sel;
-        let show = h === here && (clear || picked) && this.tilt < 0.9;
+        let show = h === here && clear && this.tilt < 0.9;
         let at = [0, 0];
         if (show) {
-          const p = v.mesh.position;
-          const c = [h.b.at[0] + p.x, p.y, -h.b.at[1] + p.z];
-          // wide sides are easier to read on
-          const side = sides.map((s) => ({ ...s, score: s.faces * Math.min(4, s.x ? v.d : v.w) })).sort((q, r) => r.score - q.score)[0];
-          const spot = [c[0] + (side.x * v.w) / 2, c[1], c[2] + (side.z * v.d) / 2];
-          at = this._screen(...spot);
-          const to = new THREE.Vector3(...spot).sub(camera.position);
+          const s = this._best(v, a);
+          show = s.faces > 0.25;
+          const [x, y, z] = s.p;
+          at = this._screen(x, y + 0.34, z);
+          const to = new THREE.Vector3(x, y, z).sub(camera.position);
           const long = to.length();
           this.ray.set(camera.position, to.normalize());
-          const mesh = h.volumes.filter((q) => q !== v && q.mesh.material.opacity > 0.3).map((q) => q.mesh);
-          for (const o of this.buildings) if (o !== h && o.v.shell > 0.5) mesh.push(...o.zone);
-          if (this._far(...mesh) < long - 0.05) show = false;
-          v.el.style.setProperty('--s', `${Math.min(size, ((side.x ? v.d : v.w) * side.faces * px) / 2.6).toFixed(1)}px`);
-          v.el.firstChild.textContent = ui.says(v.room ? v.room.id : v.area.id);
+          if (this._far(...this.buildings.filter((q) => q !== h).flatMap((q) => q.zone)) < long - 0.05) show = false;
+          const id = v.room ? v.room.id : v.area.id;
+          v.el.style.setProperty('--s', `${size.toFixed(1)}px`);
+          v.el.style.setProperty('--bg', css(colourOf('air', this.cur[id])));
+          v.el.firstChild.textContent = ui.says(id);
           v.plug.classList.toggle('on', v.inside.some((r) => r.inside.devices.some((q) => ui.looks(q).on)));
         }
-        this._put(v.el, ...at, show);
-        if (show) readings.push({ x: at[0], y: at[1], hw: v.el.offsetWidth / 2, hh: v.el.offsetHeight / 2 });
+        chips.push({ el: v.el, at, show, up: true });
       }
     const front = Math.cos(a) > -0.2;
-    const pills = []; // the first ones get the best places
+    const pills = [];
     const water = [];
     for (const h of this.buildings) {
       if (h.tank) {
@@ -898,17 +889,27 @@ export class HouseView {
       pills.push({ el, show: clear, at: this._screen(c.at[0], -0.35, -c.at[1] + 0.5) });
     }
     for (const c of this.cams) pills.push({ el: c.el, at: this._screen(c.c.at[0], c.c.height + 1.1, -c.c.at[1]), show: clear });
-    this._apart([...pills, ...water], readings);
+    this._apart([...chips, ...water, ...pills]);
+  }
+
+  // the window of a room that faces the viewer best. It keeps to the last one unless another is clearly better
+  _best(v, a) {
+    const list = v.spots.map((s) => ({ ...s, faces: s.n[0] * Math.sin(a) + s.n[1] * Math.cos(a) }));
+    const score = (s) => s.faces * Math.min(3, s.wide + 1) * (s.side === v.last ? 1.2 : 1);
+    const best = list.sort((p, q) => score(q) - score(p))[0];
+    v.last = best.side;
+    return best;
   }
 
   // labels that would touch move to the nearest free place
-  _apart(pills, taken) {
-    const placed = [...taken];
+  _apart(pills) {
+    const placed = [];
     const { clientWidth: w, clientHeight: h } = this.stage;
+    const low = innerWidth < 860 ? 24 : 4; // on a phone the readings below overlap the picture a little
     for (const p of pills) {
       if (p.show) {
         const [hw, hh] = [p.el.offsetWidth / 2, p.el.offsetHeight / 2];
-        const keep = (x, y) => [clamp(x, hw + 10, Math.max(hw + 10, w - hw - 10)), clamp(y, hh + 4, h - hh - 4)];
+        const keep = (x, y) => [clamp(x, hw + 10, Math.max(hw + 10, w - hw - 10)), clamp(y, hh + 4, h - hh - low)];
         const free = ([x, y]) => placed.every((q) => Math.abs(q.x - x) >= q.hw + hw + 6 || Math.abs(q.y - y) >= q.hh + hh + 6);
         let best = keep(...p.at);
         if (!free(best)) {
@@ -918,8 +919,8 @@ export class HouseView {
             for (const y of [q.y - q.hh - hh - 6, q.y + q.hh + hh + 6]) options.push(keep(best[0], y), keep(q.x, y));
           }
           const from = best;
-          // sideways or down reads better than up, away from the thing it names
-          const far = ([x, y]) => Math.hypot(x - from[0], (y - from[1]) * (y < from[1] ? 3 : 1));
+          // sideways reads best, and a label shouldn't cover what it names
+          const far = ([x, y]) => Math.hypot(x - from[0], (y - from[1]) * (y < from[1] === !!p.up ? 1 : 3));
           best = options.filter(free).sort((a, b) => far(a) - far(b))[0] || from;
         }
         p.at = best;
@@ -935,11 +936,16 @@ export class HouseView {
     let points;
     if (item.kind === 'area') {
       const own = here.volumes.filter((v) => v.area === item);
-      const b = here.b.at;
+      const each = own.length === n;
+      // over the windows that face you, or along one of them
       points = Array.from({ length: n }, (_, i) => {
-        const v = own.length === n ? own[i] : own[0];
-        const x = own.length === n ? 0 : (spread(i) - 0.5) * v.w;
-        return [b[0] + v.mesh.position.x + x, v.mesh.position.y + v.h / 2, -b[1] + v.mesh.position.z];
+        const v = each ? own[i] : own[0];
+        const best = this._best(v, this.turn);
+        const all = v.spots.filter((s) => s.side === best.side).sort((p, q) => (p.p[0] - q.p[0]) * best.n[1] - (p.p[2] - q.p[2]) * best.n[0]);
+        const u = each ? 0.5 : spread(i) * all.length;
+        const s = each ? best : all[Math.floor(u)];
+        const along = each ? 0 : ((u % 1) - 0.5) * s.wide * 0.8;
+        return [s.p[0] + along * s.n[1], s.p[1] - 0.3, s.p[2] - along * s.n[0]];
       });
     } else if (item.kind === 'water') {
       const g = here.tank.g;

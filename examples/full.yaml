@@ -99,7 +99,7 @@ buildings:
                   wall: back
                   along: 2.6
                 - { type: plug, model: fridge, name: Fridge, entity: switch.fridge, power: sensor.fridge_power, wall: back, along: 3.8 }
-                - { type: plug, model: fly_zapper, name: Fly zapper, entity: switch.fly_zapper, wall: right, along: 2.6 }
+                - { type: plug, model: fly_zapper, name: Fly zapper, entity: switch.kitchen_zapper, wall: right, along: 2.6 }
       - name: Living room
         storey: 0
         at: [0, 0]
@@ -161,15 +161,17 @@ buildings:
         note: Standing charges are not included.
 
   - name: Studio
-    at: [-6.6, 1.2]
-    size: [4.6, 5.8]
-    storeys: [2.6, 2.5]
-    roof: { type: flat }
+    at: [12.8, 2.4]
+    size: [5.4, 5.8]
+    storeys: [2.6, 2.4]
+    roof: { type: hip, height: 1.7 }
     openings:
-      - { type: door, side: front, storey: 0, along: 3.7 }
-      - { type: window, side: front, storey: 0, along: 1.5, width: 1.5 }
-      - { type: window, side: front, storey: 1, along: 2.3, width: 2.4 }
-      - { type: window, side: left, storey: 1, along: 2.9, width: 1.4 }
+      - { type: door, side: front, storey: 0, along: 1 }
+      - { type: window, side: front, storey: 0, along: 3.5, width: 1.9 }
+      - { type: window, side: front, storey: 1, along: 2.7, width: 1.8 }
+      - { type: window, side: left, storey: 1, along: 1.5, width: 1.1 }
+      - { type: window, side: right, storey: 1, along: 4.3, width: 1.3 }
+      - { type: window, side: back, storey: 0, along: 2.7, width: 2 }
     guests:
       staying: input_boolean.guests_staying
       out: input_boolean.guests_out
@@ -181,8 +183,8 @@ buildings:
         storey: 1
         arrival: input_number.studio_arrival
         rooms:
-          - { name: Front bedroom, temperature: sensor.studio_front_temperature, climate: climate.studio_front, at: [0, 0], size: [4.6, 2.9] }
-          - { name: Back bedroom, temperature: sensor.studio_back_temperature, climate: climate.studio_back, at: [0, 2.9], size: [4.6, 2.9] }
+          - { name: Front bedroom, temperature: sensor.studio_front_temperature, climate: climate.studio_front, at: [0, 0], size: [5.4, 2.9] }
+          - { name: Back bedroom, temperature: sensor.studio_back_temperature, climate: climate.studio_back, at: [0, 2.9], size: [5.4, 2.9] }
       - name: Downstairs
         storey: 0
         arrival: input_number.studio_arrival
@@ -214,8 +216,35 @@ buildings:
           - { name: This year, value: input_number.studio_cost_year, note: stays to date }
         stays: todo.studio_stays
 
+# The sky behind the model follows your weather. Without this it follows the sun only
+weather:
+  entity: weather.home
+  temperature: sensor.outdoor_temperature
+
+# What stands around the buildings. Leave out what you don't have
+garden:
+  road: 7 # metres from the front of the buildings
+  paving:
+    - { at: [-4.8, -7.9], size: [4.4, 11.6] }
+    - { at: [4.4, -7.9], size: [1.2, 7.9] }
+    - { at: [13.2, -7.9], size: [1.2, 10.3] }
+    - { at: [0.6, 9.2], size: [8.8, 2.6] }
+  walls:
+    - { from: [6.4, -7.3], to: [12.6, -7.3], height: 0.6 }
+  hedges:
+    - { from: [19.6, -6.8], to: [19.6, 9], height: 1.5 }
+    - { from: [-5.5, -6.8], to: [-5.5, 11], height: 1.2 }
+  flowers:
+    - { from: [6, -0.8], to: [9.4, -0.8] }
+    - { from: [6.8, -6.7], to: [12.2, -6.7] }
+  shrubs: [[3.4, -2.2], [0.4, -2.6], [18, 1.2], [11.4, -3.4]]
+  trees: [[17.6, -4.4], [-3.4, 6.9], [11.4, 9.4]]
+  sheds:
+    - { at: [5.6, 12.6], size: [2.8, 2] }
+  car: { at: [-2.5, -3.4], turn: 90, colour: "#3f6f8c" }
+
 battery:
-  at: [10.6, 0.8]
+  at: [10.5, 1.2]
   charge: sensor.battery_charge
   power: sensor.battery_power # watts, above 0 while charging
   home_power: sensor.home_power
@@ -235,7 +264,7 @@ ev_charger:
   total: sensor.car_charger_energy_total
 
 cameras:
-  - { name: Drive, entity: camera.drive, at: [9.7, 0.4], height: 2.6, facing: 30 }
+  - { name: Drive, entity: camera.drive, at: [-0.1, 0.5], height: 2.6, facing: -35 }
   - { name: Garden, entity: camera.garden, at: [3, 13], height: 2.4, facing: 160, post: true }
 
 energy:

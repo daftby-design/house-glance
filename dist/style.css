@@ -1576,3 +1576,127 @@ nav button {
 .plain #wait {
   padding: 0 20px;
 }
+
+/* the sky behind the model, and the temperature outside */
+#app {
+  position: relative;
+}
+#sky {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  transition: opacity 0.4s;
+}
+#sky.off {
+  opacity: 0;
+}
+#wx {
+  position: absolute;
+  left: 20px;
+  top: 70px;
+  pointer-events: none;
+  line-height: 1;
+  transition:
+    color 0.6s,
+    opacity 0.3s;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 7px rgba(255, 255, 255, 0.75);
+}
+#wx b {
+  display: block;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+#wx span {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin-top: 3px;
+}
+#stage.sw #wx,
+.inr #wx,
+.plain #wx {
+  opacity: 0;
+}
+.nt #wx {
+  color: #fff;
+  text-shadow: 0 0 7px rgba(10, 16, 40, 0.7);
+}
+.nt #fly > svg {
+  filter: invert(1);
+}
+/* a room's temperature, above its window, in the colour of the light */
+.tag.tp {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--bg, #8a9099);
+  border-radius: 999px;
+  padding: 0.24em 0.55em;
+  font-size: var(--s, 18px);
+  box-shadow: 0 1px 6px rgba(10, 14, 24, 0.28);
+}
+.tag.tp span {
+  display: none;
+}
+.tag.tp i.pg {
+  margin: 0;
+}
+@media (max-width: 859px) {
+  /* the picture melts into the sky under the title, and the readings overlap its foot */
+  body:not(.set, .inr, .plain) #cv {
+    -webkit-mask-image: linear-gradient(transparent 52px, #000 90px);
+    mask-image: linear-gradient(transparent 52px, #000 90px);
+  }
+  body:not(.set, .plain) #panel {
+    position: relative;
+    z-index: 1;
+    margin-top: -20px;
+    padding-top: 20px;
+    background: #fff;
+    border-radius: 24px 24px 0 0;
+  }
+  .set #sky {
+    display: none;
+  }
+  /* the readings that fly out need its place */
+  .picked #wx {
+    opacity: 0;
+  }
+  .sk h1,
+  .sk #who,
+  .sk header p {
+    transition: color 0.6s;
+    color: var(--ink);
+  }
+  .sk.nt h1,
+  .sk.nt #who,
+  .sk.nt header p {
+    color: #fff;
+  }
+  .sk #who i {
+    border-color: currentColor;
+  }
+  .sk.nt #who.in i {
+    background: #4fd69a;
+    border-color: #4fd69a;
+  }
+  .sk.nt #who.out i {
+    border-color: #ffb066;
+  }
+}
+@media (min-width: 860px) {
+  #wx {
+    left: 28px;
+    top: 30px;
+  }
+  #wx b {
+    font-size: 34px;
+  }
+  #wx span {
+    font-size: 15px;
+    margin-top: 5px;
+  }
+}

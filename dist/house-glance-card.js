@@ -1,21 +1,14 @@
 // House at a glance. Copyright 2026 the House at a glance authors. SPDX-License-Identifier: GPL-3.0-only
 // The Home Assistant card. It shows page.html in a frame and hands it the settings and the live connection.
 // The frame keeps the page's styles apart from Home Assistant's, and makes its phone and tablet layouts follow the space it really has.
-import { readConfig } from './config.js';
 
 const base = new URL('.', import.meta.url);
 const version = new URL(import.meta.url).searchParams.get('v') || '1';
 
 class HouseGlanceCard extends HTMLElement {
   setConfig(config) {
-    // Home Assistant hides a card's error message outside the editor, so the card shows its own list of problems
-    try {
-      readConfig(config);
-      this._problem = '';
-    } catch (e) {
-      this._problem = e.message;
-    }
     this._config = config;
+    this._problem = '';
     this._tell();
     if (this._frame) this._place();
     this._push();
@@ -49,12 +42,18 @@ class HouseGlanceCard extends HTMLElement {
 
   _push() {
     const page = this._frame?.contentWindow?.houseGlance;
-    if (!page || !this._config || this._problem) return;
+    if (!page || !this._config) return;
     if (this._sent !== this._config) {
       this._sent = this._config;
-      page.setConfig(this._config);
+      // Home Assistant hides a card's error message outside the editor, so the card shows its own list of problems
+      try {
+        page.setConfig(this._config);
+      } catch (e) {
+        this._problem = e.message;
+      }
+      this._tell();
     }
-    if (this._hass) page.setHass(this._hass);
+    if (this._hass && !this._problem) page.setHass(this._hass);
   }
 
   _tell() {

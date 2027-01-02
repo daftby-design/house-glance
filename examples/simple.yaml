@@ -1,5 +1,6 @@
 # The least you need: one house, two floors, a temperature for each. Change the entity ids to yours.
 type: custom:house-glance-card
+weather: weather.home
 buildings:
   - name: Home
     size: [9, 7] # metres: wide, deep

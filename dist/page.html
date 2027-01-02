@@ -4,10 +4,17 @@
     <meta charset="utf-8" />
     <title>House at a glance</title>
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <link rel="stylesheet" href="style.css" />
+    <script>
+      // Browsers keep these files for a month. The number after ?v= in the card's address goes on each of them, so that a new number fetches them all
+      const v = encodeURIComponent(new URLSearchParams(location.search).get('v') || '1');
+      const files = 'camera config devices energy format garden home house-view models people room-view scene-kit sky weather words lib/three.module.min'.split(' ');
+      document.head.append(Object.assign(document.createElement('script'), { type: 'importmap', textContent: JSON.stringify({ imports: Object.fromEntries(files.map((f) => [`./${f}.js`, `./${f}.js?v=${v}`])) }) }));
+      document.write(`<link rel="stylesheet" href="style.css?v=${v}" />`);
+    </script>
   </head>
   <body>
     <div id="app">
+      <canvas id="sky" class="off" aria-hidden="true"></canvas>
       <header>
         <div>
           <button type="button" id="back" hidden></button>
@@ -23,6 +30,7 @@
       <div id="stage">
         <div id="wait">Building the house…</div>
         <canvas id="cv" role="img" aria-label="3D model of the home, coloured by temperature. The same readings are listed next to it."></canvas>
+        <div id="wx" role="img" hidden><b></b><span>outside</span></div>
         <div id="fly"></div>
       </div>
       <div id="panel"></div>
@@ -40,6 +48,8 @@
       <div class="pic"></div>
     </div>
     <div id="undo" role="status" hidden><span></span><button type="button">Undo</button></div>
-    <script type="module" src="app.js"></script>
+    <script>
+      document.write(`<script type="module" src="app.js?v=${v}"><\/script>`);
+    </script>
   </body>
 </html>

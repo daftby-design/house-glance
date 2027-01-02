@@ -6,6 +6,18 @@ const HOUR = 36e5;
 const pad = (n) => String(n).padStart(2, '0');
 const iso = (t) => new Date(t).toISOString();
 
+// where the sun is, near enough, for the sky in the demo
+const PLACE = { latitude: 51.5, longitude: 0 };
+function sunOn(now) {
+  const q = Math.PI / 180;
+  const n = (now - Date.UTC(now.getUTCFullYear(), 0, 1)) / (24 * HOUR);
+  const dec = -23.44 * q * Math.cos(((n + 10) / 365.25) * 2 * Math.PI);
+  const turn = (((now / HOUR) % 24) - 12) * 15 * q;
+  const lat = PLACE.latitude * q;
+  const side = Math.atan2(Math.sin(turn), Math.cos(turn) * Math.sin(lat) - Math.tan(dec) * Math.cos(lat)) / q + 180;
+  return { elevation: +(Math.asin(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(turn)) / q).toFixed(2), azimuth: +side.toFixed(2), rising: side < 180 };
+}
+
 // readings that shouldn't be left to chance
 function known(now) {
   const next = new Date(+now + 3 * 24 * HOUR);
@@ -19,6 +31,8 @@ function known(now) {
     'input_number.studio_cost_stay': [4.2, {}],
     'input_number.studio_cost_year': [96.4, {}],
     'input_datetime.next_arrival': [`${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())} 15:00:00`, { has_time: true, has_date: true }],
+    'weather.home': ['partlycloudy', { temperature: 6.4, temperature_unit: '°C', cloud_coverage: 45, wind_speed: 14, wind_speed_unit: 'km/h' }],
+    'sensor.outdoor_temperature': [6.4, { unit_of_measurement: '°C' }],
     'sensor.study_temperature': [18.6, { unit_of_measurement: '°C' }],
     'sensor.bathroom_temperature': [18.1, { unit_of_measurement: '°C' }],
     'sensor.bedroom_temperature': [17.6, { unit_of_measurement: '°C' }],
@@ -77,6 +91,9 @@ export function pretendHome(config, push, now = new Date()) {
     const [s, a = {}] = facts[id] || starts[domain] || (/^(input_boolean|switch|automation|binary_sensor|light|fan)$/.test(domain) ? [ON.test(name) || domain === 'binary_sensor' ? 'off' : 'on'] : []);
     if (s != null) put(id, s, { friendly_name: label, ...a });
   }
+  const sun = () => ({ 'sun.sun': [sunOn(new Date()).elevation > 0 ? 'above_horizon' : 'below_horizon', sunOn(new Date())] });
+  put('sun.sun', ...sun()['sun.sun']);
+  setInterval(() => send(sun()), 6e4).unref?.();
   // half-hour prices: cheap overnight and in the early afternoon
   const midnight = new Date(now).setHours(0, 0, 0, 0);
   for (const [i, id] of ['event.prices_today', 'event.prices_tomorrow'].entries())
@@ -148,7 +165,7 @@ export function pretendHome(config, push, now = new Date()) {
     }
     throw new Error(`the demo doesn't answer ${m.type}`);
   }
-  hass = { states, callService, callWS, config: { currency: 'GBP', unit_system: { temperature: '°C' } }, locale: { language: 'en-GB' }, user: { is_admin: true } };
+  hass = { states, callService, callWS, config: { ...PLACE, currency: 'GBP', unit_system: { temperature: '°C' } }, locale: { language: 'en-GB' }, user: { is_admin: true } };
   send();
   return home;
 }

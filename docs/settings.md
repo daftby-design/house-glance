@@ -10,6 +10,8 @@ A place is `[how far right, how far back]` in metres, as on a plan seen from abo
 - [Hot water and solar](#hot-water-and-solar)
 - [Guests and costs](#guests-and-costs)
 - [Battery, car charger and cameras](#battery-car-charger-and-cameras)
+- [Weather](#weather)
+- [Garden](#garden)
 - [Prices](#prices)
 - [Settings in words](#settings-in-words)
 
@@ -18,7 +20,7 @@ A place is `[how far right, how far back]` in metres, as on a plan seen from abo
 | Setting | What it is |
 | --- | --- |
 | `buildings` | **Needed.** A list, see below. The first one opens first |
-| `battery`, `ev_charger`, `cameras`, `energy`, `settings`, `warnings` | See below |
+| `battery`, `ev_charger`, `cameras`, `weather`, `garden`, `energy`, `settings`, `warnings` | See below |
 | `full_screen` | `false` makes it an ordinary card instead of filling the page |
 | `height` | Its height in pixels when it isn't full screen. 640 if left out |
 
@@ -31,8 +33,8 @@ A place is `[how far right, how far back]` in metres, as on a plan seen from abo
 | `size` | **Needed.** `[wide, deep]` |
 | `storeys` | The height of each floor, from the ground up. `[2.8, 2.7]` if left out |
 | `roof` | `type`: `gable`, `hip`, `flat` or `none`. `height`, `overhang`. `ridge`: `across` (left to right) or `back` (front to back) |
-| `openings` | Windows and doors. `type`: `window` or `door`. `side`: `front`, `back`, `left` or `right`. `storey`: 0 is the ground floor. `along`: metres to its middle, from the left corner as you stand outside facing that side. `width`. `out`: how far it stands out, for a window on a bay |
-| `parts` | Extensions. `shape`: `box`, `bay` (its front corners cut off) or `glass` (a conservatory). `at` from the building's front left corner, `size`, `height`, `roof` |
+| `openings` | Windows and doors. `type`: `window` or `door`. `side`: `front`, `back`, `left` or `right`. `storey`: 0 is the ground floor. `along`: metres to its middle, from the left corner as you stand outside facing that side. `width`. `out`: how far it stands out, for a window on a bay. A window is lit by the area or room behind it. Without any `openings` the building gets a front door and a few windows |
+| `parts` | Extensions. `shape`: `box`, `bay` (its front corners cut off) or `glass` (a conservatory, lit by an area that stands in it). `at` from the building's front left corner, `size`, `height`, `roof` |
 | `chimneys` | A list of places |
 | `people` | `person` entities, for "Everyone home" |
 | `off_when` | `entity`, and the `text` to show while it is on, such as a summer switch |
@@ -46,7 +48,7 @@ An area is a part you can tap, usually a floor. Its reading is the average of it
 | --- | --- |
 | `name`, `storey` | |
 | `at`, `size` | Where it is in the building. The whole floor if left out |
-| `rooms` | **Needed.** Each has `name`, `temperature` (a sensor), `climate` (a thermostat) and `inside`. If you give rooms `at` and `size`, each gets a block of its own |
+| `rooms` | **Needed.** Each has `name`, `temperature` (a sensor), `climate` (a thermostat) and `inside`. If you give rooms `at` and `size`, each gets its own windows and its own temperature on the model |
 | `schedule` | For "20° until 22:00". `target`: a number. `periods`: a list with `from` and `to` (time helpers) and `on` (a switch). `starts_early`: minutes. Without it, the card shows what the thermostats are doing |
 | `arrival` | The temperature for arriving guests: a number or an entity |
 | `text` | Sentences shown when it is picked, see [Settings in words](#settings-in-words) |
@@ -112,6 +114,37 @@ For what it saves, add `totals`: `charged`, `discharged`, `solar`, `home`, `expo
 `ev_charger`: `at` and `status` are **needed**. Also `power`, `session` (this charge), `total` (a kWh meter), `paid_this_month` and `paid_this_year` if drivers pay you. `states` says which words mean `ready`, `connected`, `charging`, `finished` and `error` on yours.
 
 `cameras`: each has `name`, `entity`, `at`, `height` and `facing` in degrees: 0 looks at the road, 90 to the right, 180 to the back. `post: true` stands it on a pole.
+
+## Weather
+
+The sky behind the model. Without any settings it follows the sun. All of these are optional.
+
+| Setting | What it is |
+| --- | --- |
+| `entity` | A weather entity, for clouds, rain, snow, fog, thunder and wind |
+| `cloud` | Another weather entity to take the cloud cover from, if yours doesn't have `cloud_coverage` |
+| `temperature` | A sensor outside. Without it, the weather entity's temperature is shown |
+
+`weather: weather.home` is a short way to give only the entity. `weather: false` leaves the page white, without a sky.
+
+The sun's place comes from `sun.sun`. The moon is worked out from the date and your home location.
+
+## Garden
+
+What stands around the buildings. Leave out what you don't have.
+
+| Setting | What it is |
+| --- | --- |
+| `paving` | A list with `at` (the front left corner) and `size`, for drives, paths and patios. One across the front if left out, and `[]` for none |
+| `road` | How many metres from the front of the buildings the road begins. No road if left out |
+| `walls`, `hedges` | Lists with `from`, `to` and `height` |
+| `flowers` | A list of beds with `from` and `to`. Spring flowers in March and April, others in summer |
+| `shrubs`, `trees` | Lists of places. Up to 5 trees |
+| `sheds` | A list with `at` and `size` |
+| `car` | `at` is the middle of it. `turn` in degrees: 0 faces right, 90 to the back. `colour`, such as `"#3f6f8c"`. It is always there, whether or not your car is |
+| `seasons` | `false` keeps it summer all year |
+
+The seasons go by the date, for a mild northern climate, and turn round south of the equator. Frost shows below about 2 °C, and snow lies while the weather is snowy.
 
 ## Prices
 

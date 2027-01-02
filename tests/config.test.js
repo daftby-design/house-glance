@@ -35,3 +35,9 @@ test('watches entities named inside sentences', () => {
   assert.ok(w.has('input_boolean.away') && w.has('input_number.low') && w.has('climate.bedroom'));
 });
 test('finds nothing in an empty card', () => assert.equal(findEntities({}).size, 0));
+test('page.html puts the version on every file', () => {
+  const page = readFileSync(new URL('../dist/page.html', import.meta.url), 'utf8');
+  const listed = /files = '([^']+)'/.exec(page)[1].split(' ');
+  const all = readdirSync(new URL('../dist', import.meta.url)).filter((f) => f.endsWith('.js')).map((f) => f.slice(0, -3)).filter((f) => !['app', 'house-glance-card'].includes(f));
+  assert.deepEqual(listed.filter((f) => !f.startsWith('lib/')).sort(), all.sort());
+});

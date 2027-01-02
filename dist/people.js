@@ -1,8 +1,8 @@
-// Two small figures who show whether guests are in or out. In, they stand about or dance; out, they walk to the front of the house.
+// Two small figures who show whether guests are in or out. In, they stand about or dance in a window; out, they stand at the front.
 import { THREE, add } from './scene-kit.js';
 import { clamp } from './format.js';
 
-const { sin, cos, PI, floor, abs, max } = Math;
+const { sin, PI, floor, abs, max } = Math;
 const DOWN = new THREE.Vector3(0, -1, 0);
 // A pose is 22 numbers: hips x y z, lean forward, turn, lean sideways, left hand xyz, right hand xyz,
 // left foot xyz, right foot xyz, foot turn left and right, knee out left and right
@@ -48,13 +48,6 @@ const standing = (t, i, still) => {
   const c = still ? 0 : sin(t / 900 + i * 2);
   return [c * 0.03, 0.765, 0, 0, 0, c * 0.03, -0.17, -0.08 + c * 0.01, 0.05, 0.17, -0.08 - c * 0.01, 0.05, -0.11, 0.06, 0, 0.11, 0.06, 0, -0.3, 0.3, 0.1, 0.1];
 };
-const walking = (t, i, dir) => {
-  const a = t / 150 + i * 2;
-  const s = sin(a);
-  const c = cos(a);
-  return [0, 0.74 + abs(c) * 0.02, 0, 0.04, dir > 0 ? 0 : PI, 0, -0.1, 0.02, -s * 0.26, 0.1, 0.02, s * 0.26, -0.06, 0.06 + max(0, c) * 0.12, s * 0.26, 0.06, 0.06 + max(0, -c) * 0.12, -s * 0.26, 0, 0, 0, 0];
-};
-
 export class People {
   group = new THREE.Group();
   constructor() {
@@ -65,7 +58,7 @@ export class People {
   }
 
   _figure(i) {
-    const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8, transparent: true });
+    const m = new THREE.MeshStandardMaterial({ color: 0x14171c, roughness: 0.8, transparent: true });
     const p = new THREE.Group();
     const R = 0.06;
     const bone = (o, length, dir) => add(o, new THREE.CapsuleGeometry(R, length, 4, 10), m, 0, (dir * length) / 2, 0);
@@ -118,21 +111,18 @@ export class People {
     this.dance = { name: names[(names.indexOf(this.dance?.name) + 1) % names.length], since: now };
   }
 
-  // walk: 1 toward the road, -1 back in, 0 standing. facing: the way to the viewer. outside: 0 in, 1 out
-  live(t, { walk, facing, outside, opacity, still }) {
+  // facing: the way to the viewer. outside: they're out, so they only stand about. edges: the window they're seen through
+  live(t, { facing, outside, opacity, still, edges }) {
     const ease = 1 - Math.exp(-Math.min(80, t - this.last) / 48);
     this.last = t;
-    if (walk) {
-      this.dance = null;
-      this.rest = t + 250;
-    } else if (this.dance && t - this.dance.since > DANCES[this.dance.name].length) {
+    if (this.dance && t - this.dance.since > DANCES[this.dance.name].length) {
       this.dance = null;
       this.rest = t + 9000;
     } else if (!this.dance && !still && !outside && t > this.rest) this.startDance(t);
     const dancing = this.dance && !still;
     this.figures.forEach((f, i) => {
-      const g = walk ? walking(t, i, walk) : dancing ? DANCES[this.dance.name].at(max(0, t - this.dance.since)) : standing(t, i, still);
-      if (!walk) g[4] += facing;
+      const g = dancing ? DANCES[this.dance.name].at(max(0, t - this.dance.since)) : standing(t, i, still);
+      g[4] += facing;
       const n = (f.now = f.now ? f.now.map((o, x) => o + (g[x] - o) * ease) : g);
       f.p.rotation.y = n[4];
       f.hip.position.set(n[0], n[1], n[2]);
@@ -146,9 +136,10 @@ export class People {
         f.feet[x].position.set(n[o], n[o + 1], n[o + 2]);
         f.feet[x].rotation.y = n[18 + x];
       });
-      f.m.color.setRGB(1 - outside * 0.92, 1 - outside * 0.91, 1 - outside * 0.89, THREE.SRGBColorSpace);
-      f.m.emissive.setScalar(0.5 * (1 - outside));
-      f.m.depthTest = outside > 0.5;
+      if (f.m.clippingPlanes !== edges) {
+        f.m.clippingPlanes = edges;
+        f.p.traverse((o) => (o.castShadow = !edges));
+      }
       f.m.opacity = opacity;
     });
   }

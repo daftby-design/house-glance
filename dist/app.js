@@ -1,10 +1,12 @@
 // The page: what is being looked at, the readings and controls beside the model, and the settings.
 import { readConfig } from './config.js';
 import { Home } from './home.js';
-import { render, escape, domain } from './words.js';
+import { render, escape } from './words.js';
 import * as devices from './devices.js';
 import { play } from './camera.js';
 import { clamp, clock, hhmm, degrees, watts, kwh, moneyIn, colourOf, css, WATER_WORDS, waterLevel } from './format.js';
+import { outsideNow, outdoorReading } from './weather.js';
+import { Sky } from './sky.js';
 import { fetchBattery, fetchCar, carSince, saved, yearStart, dayStart } from './energy.js';
 
 const $ = (q) => document.querySelector(q);
@@ -87,6 +89,27 @@ const price = (e) => {
   return v == null ? null : v * config.energy.price_scale;
 };
 const carUse = (from) => carSince(car, from, home.kwh(config.ev.total), price(config.energy.import_price));
+
+// ---- outside
+let sky = null;
+let weather = null; // what it is like outside, worked out again every second
+let weatherAt = -1e4;
+function outside(t, dt) {
+  if (t - weatherAt > 1000) {
+    weatherAt = t;
+    weather = outsideNow(home, config.outside);
+    const el = $('#wx');
+    const v = outdoorReading(home, config.outside);
+    el.hidden = v == null;
+    if (v != null) {
+      const words = degrees(v, 1).replace(/^-0\.0/, '0.0').replace('-', '−');
+      el.firstChild.textContent = words;
+      el.setAttribute('aria-label', `${words} outside. ${[weather.words, `${weather.season.name} ${weather.part}`].filter(Boolean).join(', ')}`);
+    }
+  }
+  if (sky) sky.draw(t, dt, weather, { show: !inside && (isPlace(page) || wide()), still: calm.matches });
+  return weather;
+}
 
 // ---- heating in words
 const hourNow = () => new Date().getHours() + new Date().getMinutes() / 60;
@@ -196,6 +219,7 @@ function draw() {
   const settings = !isPlace(page);
   document.body.classList.toggle('set', settings);
   document.body.classList.toggle('inr', !!inside);
+  document.body.classList.toggle('picked', !!selected);
   $('#stage').hidden = settings;
   $('h1').textContent = settings ? (page === 'more' ? 'More' : 'Settings') : (inside?.name ?? building.name);
   const back = $('#back');
@@ -381,11 +405,14 @@ function placeFly(item, anchors) {
     return;
   }
   const n = boxes.length;
-  const top = Math.max(wide() ? 60 : 108, Math.min(...points.map((p) => p[1])) - 52);
+  // in a row over the roof, or close above the thing if that is low in the picture
+  const highest = Math.min(...points.map((p) => p[1]));
+  const top = Math.max(108, Math.min(highest - 60, item.kind === 'area' || item.kind === 'water' ? h * 0.24 : h));
   const gap = clamp(w / n - 8, 100, 170);
   const middle = clamp(points.reduce((a, p) => a + p[0], 0) / n, (gap * n) / 2 + 4, Math.max((gap * n) / 2 + 4, w - (gap * n) / 2 - 4));
   boxes.forEach((e, i) => {
-    const x = middle + (i - (n - 1) / 2) * gap;
+    const half = e.offsetWidth / 2 + 8;
+    const x = clamp(middle + (i - (n - 1) / 2) * gap, half, Math.max(half, w - half));
     e.style.transform = `translate(${x.toFixed(1)}px,${top.toFixed(1)}px) translate(-50%,-50%)`;
     draw1(i, x, top + 26, ...points[i]);
   });
@@ -798,6 +825,7 @@ const ui = {
   looks: (d) => devices.look(d, home),
   lit: (e) => ({ on: home.isOn(e), level: (home.attr(e, 'brightness') ?? 255) / 255 }),
   guests: guestState,
+  sky: outside,
   batteryFlow: () => flow() ?? 0,
   charger: carState,
   cardTop,
@@ -826,6 +854,7 @@ function start() {
     .then(({ HouseView }) => {
       view?.destroy();
       $('#wait')?.remove();
+      sky = config.outside.sky ? new Sky($('#sky'), $('#app'), $('#stage')) : null;
       view = new HouseView($('#cv'), $('#stage'), config, ui);
       view.fly = placeFly;
       view.look(null);
@@ -835,6 +864,7 @@ function start() {
     .catch((e) => {
       console.error(e);
       view = null;
+      sky?.clear();
       const w = $('#wait') || $('#stage').appendChild(Object.assign(document.createElement('div'), { id: 'wait' }));
       document.body.classList.add('plain');
       w.textContent = 'This browser can’t draw the 3D house. The readings are all here.';
